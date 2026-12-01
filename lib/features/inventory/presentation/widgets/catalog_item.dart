@@ -2,12 +2,14 @@ import 'package:aptechka/core/design/design.dart';
 import 'package:aptechka/core/ui/chevron_arrow.dart';
 import 'package:aptechka/features/inventory/data/drug_catalog_service.dart';
 import 'package:aptechka/features/inventory/domain/drug_catalog_variant.dart';
+import 'package:aptechka/features/inventory/domain/package_status.dart';
 import 'package:aptechka/features/inventory/presentation/widgets/package_card.dart';
 import 'package:flutter/material.dart';
 
 /// Figma «catalog item», type «form» (889:15558): the catalog entry at the
-/// top of the package form — 56×72 photo, name with dosage, form with the
-/// package size, the source, and «Изменить».
+/// top of the package form and on the scanner's quick card — photo, name
+/// with dosage, form with the package size and «Arrow»; a tap changes the
+/// drug (form) or opens the full form (quick card).
 class CatalogItemCard extends StatelessWidget {
   const CatalogItemCard({
     required this.entry,
@@ -60,76 +62,15 @@ class CatalogItemCard extends StatelessWidget {
       : 'Из справочника · ${entry.displayManufacturer}';
 
   @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
-      decoration: BoxDecoration(
-        color: palette.surfaceCard,
-        borderRadius: BorderRadius.circular(AppRadius.md),
-      ),
-      child: Row(
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: PackagePhoto.gtin(
-              gtin: showPhoto ? entry.gtin : null,
-              name: entry.name,
-              width: 56,
-              height: 72,
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  titleOf(entry),
-                  style: AppTypography.bodyMedium.copyWith(
-                    color: palette.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  detailsOf(entry),
-                  style: AppTypography.bodySmall.copyWith(
-                    color: palette.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  source ?? sourceOf(entry),
-                  style: AppTypography.caption.copyWith(
-                    color: palette.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          Semantics(
-            button: true,
-            label: actionSemantics,
-            excludeSemantics: true,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(8),
-              onTap: onChange,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Text(
-                  actionLabel,
-                  style: AppTypography.bodyMedium.copyWith(
-                    color: palette.brandPrimary,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => _CatalogRow(
+    title: titleOf(entry),
+    details: detailsOf(entry),
+    gtin: showPhoto ? entry.gtin : null,
+    photoName: entry.name,
+    formIcon: formIcon(entry.form, unit: entry.unit),
+    semantics: actionSemantics,
+    onTap: onChange,
+  );
 }
 
 /// Figma «catalog item», type «list» (889:15566): a row in the search and
@@ -143,12 +84,19 @@ class CatalogListItem extends StatelessWidget {
     this.gtin,
     this.photoName = '',
     this.source,
+    this.formIcon = 'form-bandage-24',
     super.key,
   });
 
   final String title;
   final String details;
+
+  /// A note under the details — only for records that need it
+  /// («запись недействующая»).
   final String? source;
+
+  /// Placeholder when the catalog has no photo.
+  final String formIcon;
 
   /// The photo of this GTIN, when the catalog has one.
   final String? gtin;
@@ -156,10 +104,47 @@ class CatalogListItem extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
+  Widget build(BuildContext context) => _CatalogRow(
+    title: title,
+    details: details,
+    note: source,
+    gtin: gtin,
+    photoName: photoName,
+    formIcon: formIcon,
+    onTap: onTap,
+  );
+}
+
+/// The shared layout of both types (889:15576): white 16 pt card, the
+/// 56×72 photo (radius 12) 4 from the edge, 16 to the text, «Arrow» 16
+/// from the right.
+class _CatalogRow extends StatelessWidget {
+  const _CatalogRow({
+    required this.title,
+    required this.details,
+    required this.gtin,
+    required this.photoName,
+    required this.formIcon,
+    required this.onTap,
+    this.note,
+    this.semantics,
+  });
+
+  final String title;
+  final String details;
+  final String? note;
+  final String? gtin;
+  final String photoName;
+  final String formIcon;
+  final String? semantics;
+  final VoidCallback? onTap;
+
+  @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     return Semantics(
       button: true,
+      hint: semantics,
       child: Material(
         color: palette.surfaceCard,
         borderRadius: BorderRadius.circular(AppRadius.md),
@@ -167,19 +152,17 @@ class CatalogListItem extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 8, 16, 8),
+            padding: const EdgeInsets.fromLTRB(4, 4, 16, 4),
             child: Row(
               children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: PackagePhoto.gtin(
-                    gtin: gtin,
-                    name: photoName,
-                    width: 56,
-                    height: 72,
-                  ),
+                PackagePhoto.gtin(
+                  gtin: gtin,
+                  name: photoName,
+                  width: 56,
+                  height: 72,
+                  placeholderIcon: formIcon,
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 16),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -197,10 +180,10 @@ class CatalogListItem extends StatelessWidget {
                           color: palette.textSecondary,
                         ),
                       ),
-                      if (source case final source? when source.isNotEmpty) ...[
+                      if (note case final note? when note.isNotEmpty) ...[
                         const SizedBox(height: 2),
                         Text(
-                          source,
+                          note,
                           style: AppTypography.caption.copyWith(
                             color: palette.textSecondary,
                           ),

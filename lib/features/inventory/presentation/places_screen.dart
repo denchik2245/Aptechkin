@@ -3,6 +3,7 @@ import 'package:aptechka/core/ui/action_group.dart';
 import 'package:aptechka/core/ui/app_alert.dart';
 import 'package:aptechka/core/ui/app_button.dart';
 import 'package:aptechka/core/ui/app_sheet.dart';
+import 'package:aptechka/core/ui/app_toast.dart';
 import 'package:aptechka/core/ui/chevron_arrow.dart';
 import 'package:aptechka/core/ui/nav_bars.dart';
 import 'package:aptechka/core/widgets/async_value_view.dart';
@@ -78,11 +79,19 @@ class PlacesScreen extends ConsumerWidget {
       title: 'Удалить место «$place»?',
       message: count == 0
           ? 'Здесь нет лекарств.'
-          : '${medicinesCount(count)} останутся в аптечке с пометкой '
+          : '${medicinesCount(count)} останутся в аптечке и попадут в '
                 '«Место не указано».',
       confirmLabel: 'Удалить',
     );
-    if (confirmed) await controller.deletePlace(kitId, place);
+    if (!confirmed) return;
+    final snapshot = await controller.deletePlace(kitId, place);
+    if (!context.mounted) return;
+    showAppToast(
+      context,
+      'Место «$place» удалено',
+      actionLabel: 'Отменить',
+      onAction: () => controller.restoreSnapshot(snapshot),
+    );
   }
 
   @override
@@ -134,6 +143,14 @@ class PlacesScreen extends ConsumerWidget {
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
                   buildDefaultDragHandles: false,
+                  // «Места хранения / Перетаскивание» (1407:22055).
+                  proxyDecorator: (child, index, animation) => DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(AppRadius.md),
+                      boxShadow: AppShadows.lifted(palette),
+                    ),
+                    child: child,
+                  ),
                   onReorderItem: (from, to) {
                     final ordered = [...places];
                     final item = ordered.removeAt(from);
@@ -161,6 +178,7 @@ class PlacesScreen extends ConsumerWidget {
                                   ),
                                 ),
                               ActionRow(
+                                dragHandle: kit.canEdit,
                                 title: place,
                                 subtitle: medicinesCount(
                                   state.countAt(kit.id, place),

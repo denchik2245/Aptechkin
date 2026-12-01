@@ -38,12 +38,23 @@ class _PharmaciesScreenState extends ConsumerState<PharmaciesScreen> {
     setState(() => _swiped = null);
     final draft = await showKitEditorSheet(context, state: state, kit: kit);
     if (draft == null) return;
-    await _controller.updatePharmacy(kit.id, name: draft.name, icon: draft.icon);
+    await _controller.updatePharmacy(
+      kit.id,
+      name: draft.name,
+      icon: draft.icon,
+    );
   }
 
   Future<void> _delete(AppState state, Pharmacy kit) async {
     setState(() => _swiped = null);
     await deleteKitFlow(context, _controller, state, kit);
+  }
+
+  /// «Выйти из чужой аптечки» (1377:18295) and the toast «Вы вышли …»
+  /// (1398:18595).
+  Future<void> _leave(Pharmacy kit) async {
+    setState(() => _swiped = null);
+    await leaveKitFlow(context, _controller, kit);
   }
 
   Future<void> _open(Pharmacy kit) async {
@@ -105,35 +116,72 @@ class _PharmaciesScreenState extends ConsumerState<PharmaciesScreen> {
               ),
             ),
             const SizedBox(height: 36),
-            for (final (index, kit) in state.pharmacies.indexed) ...[
-              if (index > 0) const SizedBox(height: AppSpacing.cardGap),
-              SwipeReveal(
-                key: ValueKey(kit.id),
-                enabled: kit.isOwn,
-                open: _swiped == kit.id,
-                onOpenChanged: (open) =>
-                    setState(() => _swiped = open ? kit.id : null),
-                actions: [
-                  SwipeActionButton(
-                    icon: 'swipe-edit',
-                    label: 'Изменить',
-                    onTap: () => _edit(state, kit),
-                  ),
-                  SwipeActionButton(
-                    icon: 'swipe-delete',
-                    label: 'Удалить',
-                    destructive: true,
-                    onTap: () => _delete(state, kit),
-                  ),
-                ],
-                child: KitCard(
-                  kit: kit,
-                  summary: state.summaryOf(kit.id, now),
-                  now: now,
-                  onTap: () => _open(kit),
+            // «Изменить порядок» (1407:22261): long-press lifts a card
+            // («shadow / lifted»), drag puts it in a new place.
+            ReorderableListView(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              buildDefaultDragHandles: false,
+              proxyDecorator: (child, index, animation) => DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                  boxShadow: AppShadows.lifted(palette),
                 ),
+                child: child,
               ),
-            ],
+              onReorderItem: (from, to) {
+                final ids = [for (final kit in state.pharmacies) kit.id];
+                ids.insert(to, ids.removeAt(from));
+                _controller.reorderPharmacies(ids);
+              },
+              children: [
+                for (final (index, kit) in state.pharmacies.indexed)
+                  ReorderableDelayedDragStartListener(
+                    key: ValueKey(kit.id),
+                    index: index,
+                    child: Padding(
+                      padding: EdgeInsets.only(
+                        top: index > 0 ? AppSpacing.cardGap : 0,
+                      ),
+                      child: SwipeReveal(
+                        open: _swiped == kit.id,
+                        onOpenChanged: (open) =>
+                            setState(() => _swiped = open ? kit.id : null),
+                        // Own kits: «Изменить» / «Удалить»; someone else's
+                        // (1377:18136): only «Выйти».
+                        actions: kit.isOwn
+                            ? [
+                                SwipeActionButton(
+                                  icon: 'swipe-edit',
+                                  label: 'Изменить',
+                                  onTap: () => _edit(state, kit),
+                                ),
+                                SwipeActionButton(
+                                  icon: 'swipe-delete',
+                                  label: 'Удалить',
+                                  destructive: true,
+                                  onTap: () => _delete(state, kit),
+                                ),
+                              ]
+                            : [
+                                SwipeActionButton(
+                                  icon: 'swipe-leave',
+                                  label: 'Выйти',
+                                  destructive: true,
+                                  onTap: () => _leave(kit),
+                                ),
+                              ],
+                        child: KitCard(
+                          kit: kit,
+                          summary: state.summaryOf(kit.id, now),
+                          now: now,
+                          onTap: () => _open(kit),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ],
         ),
       ),
@@ -158,8 +206,7 @@ class _AddButton extends StatelessWidget {
         child: Material(
           color: palette.brandPrimary,
           shape: const CircleBorder(),
-          shadowColor: const Color(0x05000000),
-          elevation: 2,
+          elevation: 0,
           child: InkWell(
             customBorder: const CircleBorder(),
             onTap: onPressed,

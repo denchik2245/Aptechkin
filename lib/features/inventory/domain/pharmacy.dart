@@ -1,5 +1,22 @@
 import 'package:aptechka/features/inventory/domain/kit_icon.dart';
 
+/// «у Ольги», «у Сергея»: the owner's name after «у». Female names ending
+/// in «а»/«я» take «и»/«ы», male names on a consonant take «а».
+String ownerGenitive(String name) {
+  if (name.isEmpty) return 'владельца';
+  final last = name[name.length - 1];
+  final stem = name.substring(0, name.length - 1);
+  if (last == 'а') {
+    return 'гкхжчшщ'.contains(stem.isEmpty ? '' : stem[stem.length - 1])
+        ? '$stemи'
+        : '$stemы';
+  }
+  if (last == 'я') return '$stemи';
+  if (last == 'й') return '$stemя';
+  if (last == 'ь') return '$stemя';
+  return '$nameа';
+}
+
 class Pharmacy {
   const Pharmacy({
     required this.id,
@@ -10,6 +27,7 @@ class Pharmacy {
     this.ownerAccountId,
     this.icon = KitIcon.home,
     this.checkedAt,
+    this.createdAt,
     this.places = const [],
   });
 
@@ -26,17 +44,21 @@ class Pharmacy {
   /// When the contents were last checked or changed.
   final DateTime? checkedAt;
 
+  /// When the kit was created; `null` for kits from older versions.
+  final DateTime? createdAt;
+
   /// Storage places in the user's order («Места хранения»).
   final List<String> places;
 
   bool get isOwn => ownerLabel == 'Вы';
 
   /// Second line of the «kit card»: «Общая · владелец Ольга»,
-  /// «Только просмотр · владелец Сергей». Own kits have none.
+  /// «Только просмотр · владелец Сергей», «Общая · вы владелец». A private
+  /// own kit has none.
   String? get accessLabel {
     if (isOwn && !isShared) return null;
     final access = canEdit ? 'Общая' : 'Только просмотр';
-    return isOwn ? access : '$access · владелец $ownerLabel';
+    return isOwn ? '$access · вы владелец' : '$access · владелец $ownerLabel';
   }
 
   Pharmacy copyWith({
@@ -56,6 +78,7 @@ class Pharmacy {
     ownerAccountId: ownerAccountId ?? this.ownerAccountId,
     icon: icon ?? this.icon,
     checkedAt: checkedAt ?? this.checkedAt,
+    createdAt: createdAt,
   );
 
   Pharmacy withOwner(String accountId) =>
@@ -70,6 +93,7 @@ class Pharmacy {
     'ownerAccountId': ownerAccountId,
     'icon': icon.name,
     'checkedAt': checkedAt?.toIso8601String(),
+    'createdAt': createdAt?.toIso8601String(),
     'places': places,
   };
 
@@ -85,6 +109,7 @@ class Pharmacy {
       ownerAccountId: json['ownerAccountId'] as String?,
       icon: icon == null ? KitIcon.suggest(name) : KitIcon.parse(icon),
       checkedAt: DateTime.tryParse(json['checkedAt'] as String? ?? ''),
+      createdAt: DateTime.tryParse(json['createdAt'] as String? ?? ''),
       places: (json['places'] as List?)?.cast<String>() ?? const [],
     );
   }

@@ -8,30 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   final now = DateTime(2026, 9, 10);
 
-  Medicine package(
-    String id,
-    MedicinePurpose purpose, {
-    String kit = 'home',
-    String place = 'Полка',
-    int quantity = 4,
-    DateTime? expiry,
-    DateTime? openedAt,
-    int? afterOpening,
-  }) => Medicine(
-    id: id,
-    pharmacyId: kit,
-    name: id,
-    form: 'Капли',
-    dosage: '',
-    quantity: quantity,
-    unit: 'флакон',
-    location: place,
-    expiryDate: expiry,
-    openedAt: openedAt,
-    afterOpeningDays: afterOpening,
-    purposes: [purpose],
-  );
-
   AppState state(List<Medicine> medicines) => AppState(
     pharmacies: const [
       Pharmacy(
@@ -56,137 +32,148 @@ void main() {
   );
 
   final far = DateTime(2028, 9);
-  final soon = DateTime(2026, 9, 20);
-  final past = DateTime(2026, 8);
+  final past = DateTime(2026, 8, 31);
+
+  // «Дом» of 1677:24971: Отофизин expired (ear), Називин opened with 3 days
+  // left (runny nose), Амброксол 2 left (cough), Ибупрофен and Парацетамол
+  // (fever), Смекта (stomach); Траумель on «Дача» (wounds), nothing for
+  // allergy.
+  Medicine named(
+    String name,
+    MedicinePurpose purpose, {
+    String kit = 'home',
+    String place = 'Полка',
+    int quantity = 4,
+    String unit = 'флакон',
+    DateTime? expiry,
+    DateTime? openedAt,
+    int? afterOpening,
+  }) => Medicine(
+    id: name,
+    pharmacyId: kit,
+    name: name,
+    form: 'Таблетки',
+    dosage: '',
+    quantity: quantity,
+    unit: unit,
+    location: place,
+    expiryDate: expiry,
+    openedAt: openedAt,
+    afterOpeningDays: afterOpening,
+    purposes: [purpose],
+  );
 
   final figma = state([
-    package('e1', MedicinePurpose.ear, expiry: past),
-    package('e2', MedicinePurpose.ear, expiry: past),
-    package('w1', MedicinePurpose.wounds, kit: 'dacha', place: 'Ящик в прихожей', expiry: far),
-    package(
-      'n1',
+    named('Отофизин', MedicinePurpose.ear, expiry: past),
+    named(
+      'Називин',
       MedicinePurpose.runnyNose,
       expiry: far,
-      openedAt: DateTime(2026, 8, 16),
-      afterOpening: 28,
+      openedAt: DateTime(2026, 8, 14),
+      afterOpening: 30,
     ),
-    package('c1', MedicinePurpose.cough, expiry: far),
-    package('f1', MedicinePurpose.fever, expiry: far),
-    package('f2', MedicinePurpose.headache, expiry: far),
-    package('f3', MedicinePurpose.fever, expiry: soon),
+    named(
+      'Амброксол',
+      MedicinePurpose.cough,
+      expiry: far,
+      quantity: 2,
+      unit: 'таблеток',
+    ),
+    named('Ибупрофен', MedicinePurpose.fever, expiry: far, quantity: 10),
+    named('Парацетамол', MedicinePurpose.headache, expiry: far, quantity: 8),
+    named(
+      'Смекта',
+      MedicinePurpose.stomach,
+      expiry: far,
+      quantity: 10,
+      unit: 'пакетиков',
+    ),
+    named(
+      'Траумель С',
+      MedicinePurpose.wounds,
+      kit: 'dacha',
+      place: 'Ящик в прихожей',
+      expiry: far,
+    ),
   ]);
 
-  test('rows follow the Figma order and wording', () {
-    final rows = kitCategories(figma, 'home', now);
-    expect(
-      [for (final row in rows) (row.category.label, row.level, row.summary)],
-      [
-        ('Боль в ухе', CategoryLevel.none, 'Годных нет · 2 с истёкшим сроком'),
-        ('Аллергия', CategoryLevel.none, 'Лекарств нет'),
-        ('Ушибы и раны', CategoryLevel.none, 'Есть только в другой аптечке'),
-        ('Горло', CategoryLevel.none, 'Лекарств нет'),
-        ('Живот', CategoryLevel.none, 'Лекарств нет'),
-        ('Насморк', CategoryLevel.low, '1 упаковка · скоро истечёт'),
-        ('Кашель', CategoryLevel.low, '1 упаковка'),
-        ('Температура и боль', CategoryLevel.enough, '3 упаковки'),
-      ],
-    );
-    expect(kitStateSummary(rows), 'В 7 категориях лекарств нет или мало');
-    expect(
-      kitStateSummary([rows.last]),
-      'Во всех категориях достаточно',
-    );
+  test('three groups as in «Что есть от…» (1677:24971)', () {
+    final groups = kitCategories(figma, 'home', now);
+    String row(KitCategoryState r) => '${r.category.label}: ${r.reason}';
+    expect(groups.attention.map(row), [
+      'Боль в ухе: Отофизин — срок истёк',
+      'Насморк: Називин — вскрыт, ещё 3 дня',
+      'Кашель: Амброксол — 2 таблетки',
+    ]);
+    expect(groups.present.map(row), [
+      'Температура и боль: Ибупрофен, Парацетамол',
+      'Живот: Смекта · 10 пакетиков',
+    ]);
+    expect(groups.missing.map(row), [
+      'Ушибы и раны: Есть на «Даче»',
+      'Аллергия: Нет ни в одной аптечке',
+      'Горло: Нет ни в одной аптечке',
+    ]);
+    expect(groups.attention.first.tone, CategoryTone.fail);
+    expect(groups.attention[1].tone, CategoryTone.warning);
+    expect(kitStateSummary(groups), '3 категории требуют внимания');
   });
 
-  test('all expiring soon is low', () {
-    final row = kitCategory(
-      state([
-        package('a', MedicinePurpose.cough, expiry: soon),
-        package('b', MedicinePurpose.cough, expiry: soon),
-      ]),
-      'home',
-      KitCategory.cough,
-      now,
-    );
-    expect(row.level, CategoryLevel.low);
-    expect(row.summary, '2 упаковки · скоро истекут');
-  });
+  test('category banners follow the Figma texts', () {
+    String text(KitCategory category) {
+      final row = kitCategory(figma, 'home', category, now);
+      final banner = categoryBanner(figma, 'home', row, now)!;
+      return '${banner.title} · ${banner.text}';
+    }
 
-  test('used up only', () {
-    final row = kitCategory(
-      state([package('a', MedicinePurpose.cough, quantity: 0, expiry: far)]),
-      'home',
-      KitCategory.cough,
-      now,
-    );
-    expect(row.summary, 'Годных нет · закончились');
-  });
-
-  group('banner', () {
-    CategoryBanner? banner(AppState s, KitCategory category) => categoryBanner(
-      s,
-      'home',
-      kitCategory(s, 'home', category, now),
-      now,
-    );
-
-    test('one opened package, none elsewhere', () {
-      final value = banner(figma, KitCategory.runnyNose)!;
-      expect(value.tone, CategoryBannerTone.warning);
-      expect(value.title, 'Осталось мало');
-      expect(
-        value.text,
-        'Одна упаковка, и та вскрыта — использовать ещё 3 дня. '
-        'В других аптечках нет',
-      );
-    });
-
-    test('one package with more elsewhere', () {
-      final value = banner(
-        state([
-          package('c1', MedicinePurpose.cough, expiry: far),
-          package('c2', MedicinePurpose.cough, kit: 'dacha', expiry: far),
-        ]),
-        KitCategory.cough,
-      )!;
-      expect(value.text, 'Одна упаковка. Ещё есть в аптечке «Дача» — полка');
-    });
-
-    test('expired here', () {
-      final value = banner(figma, KitCategory.ear)!;
-      expect(value.tone, CategoryBannerTone.fail);
-      expect(
-        value.text,
-        '2 упаковки с истёкшим сроком — их лучше убрать. В других аптечках нет',
-      );
-    });
-
-    test('only in another kit', () {
-      final value = banner(figma, KitCategory.wounds)!;
-      expect(value.tone, CategoryBannerTone.info);
-      expect(value.title, 'В «Доме» нет');
-      expect(value.text, 'Есть в аптечке «Дача» — ящик в прихожей');
-    });
-
-    test('enough and empty have none', () {
-      expect(banner(figma, KitCategory.fever), isNull);
-      expect(banner(figma, KitCategory.allergy), isNull);
-      expect(kitCategory(figma, 'home', KitCategory.allergy, now).isEmpty, isTrue);
-    });
-  });
-
-  test('empty text names every mark', () {
     expect(
-      KitCategory.allergy.emptyText,
-      'Ни в одной аптечке нет лекарств с отметкой «Аллергия». Если такое '
-      'лекарство уже есть, добавьте отметку в его карточке.',
+      text(KitCategory.ear),
+      'Срок истёк · Отофизин истёк 10 дней назад — его лучше убрать. '
+      'В других аптечках годных нет',
     );
     expect(
-      KitCategory.fever.emptyText,
-      startsWith(
-        'Ни в одной аптечке нет лекарств с отметками «Температура» или '
-        '«Головная боль».',
+      text(KitCategory.runnyNose),
+      'Скоро истечёт · Називин вскрыт — использовать ещё 3 дня. '
+      'В других аптечках годных нет',
+    );
+    expect(
+      text(KitCategory.cough),
+      'Осталось мало · Амброксол — 2 таблетки. В других аптечках годных нет',
+    );
+    expect(
+      text(KitCategory.wounds),
+      'В «Доме» нет · Есть на «Даче» — ящик в прихожей. Можно перенести, '
+      'если нужно держать под рукой',
+    );
+    expect(
+      categoryBanner(
+        figma,
+        'home',
+        kitCategory(figma, 'home', KitCategory.fever, now),
+        now,
       ),
+      isNull,
+    );
+    expect(
+      kitCategory(figma, 'home', KitCategory.allergy, now).isEmpty,
+      isTrue,
+    );
+  });
+
+  test('used up is fail, a package in order makes the category «Есть»', () {
+    final used = state([
+      named('Нурофен', MedicinePurpose.fever, quantity: 0, expiry: far),
+    ]);
+    final row = kitCategory(used, 'home', KitCategory.fever, now);
+    expect(row.tone, CategoryTone.fail);
+    expect(row.reason, 'Нурофен — закончился');
+    final mixed = state([
+      named('Нурофен', MedicinePurpose.fever, quantity: 0, expiry: far),
+      named('Ибупрофен', MedicinePurpose.fever, quantity: 10, expiry: far),
+    ]);
+    expect(
+      kitCategory(mixed, 'home', KitCategory.fever, now).tone,
+      CategoryTone.ok,
     );
   });
 }

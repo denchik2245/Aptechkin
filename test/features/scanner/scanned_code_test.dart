@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../support/demo_state.dart';
+
 void main() {
   group('ScannedCode', () {
     test('EAN-13 and EAN-8 are barcodes without expiry', () {
@@ -50,7 +52,7 @@ void main() {
   });
 
   group('scanner screen', () {
-    setUp(() => SharedPreferences.setMockInitialValues({}));
+    setUp(() => SharedPreferences.setMockInitialValues(demoPreferences()));
 
     testWidgets('first launch explains the camera before asking', (
       tester,

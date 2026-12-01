@@ -5,6 +5,8 @@ import 'package:aptechka/core/ui/app_toast.dart';
 import 'package:aptechka/core/ui/radio_row.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
 import 'package:aptechka/features/inventory/domain/package_form.dart';
+import 'package:aptechka/features/inventory/domain/pharmacy.dart';
+import 'package:aptechka/features/inventory/presentation/add_medicine_sheets.dart';
 import 'package:aptechka/features/medicines/domain/medicine.dart';
 import 'package:aptechka/features/medicines/domain/medicine_purpose.dart';
 import 'package:flutter/material.dart';
@@ -14,12 +16,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package_form_helpers.dart';
 
+import '../../support/demo_state.dart';
+
 /// «Добавление · 5 · Выбор значений и выход» (890:15550).
 void main() {
   tearDown(hideAppToast);
 
   Future<ProviderContainer> pumpApp(WidgetTester tester, String path) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues(demoPreferences());
     final container = ProviderContainer();
     addTearDown(container.dispose);
     await container.read(appControllerProvider.future);
@@ -69,7 +73,10 @@ void main() {
     final form = PackageFormDriver(tester);
 
     await form.tap(find.byKey(const ValueKey('package-expiry-input')));
-    expect(inSheet('На упаковке он подписан «Годен до» или EXP'), findsOneWidget);
+    expect(
+      inSheet('Напечатан на упаковке: «Годен до» или «Срок годности»'),
+      findsOneWidget,
+    );
     expect(find.byTooltip('Закрыть'), findsOneWidget); // only the form's ×
     // A tap on a row of the flat wheel selects it.
     final now = DateTime.now();
@@ -86,9 +93,11 @@ void main() {
       ),
       findsOneWidget,
     );
-    for (final label in ['Боль в горле', 'Давление', 'Витамины', 'Другое']) {
+    for (final label in ['Боль в горле', 'Давление', 'Витамины']) {
       expect(inSheet(label), findsOneWidget);
     }
+    // No «Другое»: an own mark goes to «Свой вариант».
+    expect(inSheet('Другое'), findsNothing);
     await form.tapInSheet('Температура');
     await form.tapInSheet('Головная боль');
     await tester.enterText(
@@ -99,11 +108,12 @@ void main() {
     await form.tapInSheet('Готово');
     await form.expectShown(find.text('Температура, Головная боль, Ушибы'));
 
-    // «В какую аптечку»: a tap only selects, «Готово» confirms.
+    // «В какую аптечку»: a tap chooses, no «Готово»; no view-only kits.
     await form.tap(find.byKey(const ValueKey('package-kit-input')));
+    expect(inSheet('Готово'), findsNothing);
+    expect(inSheet('Общая · владелец Ольга'), findsOneWidget);
     await form.tapInSheet('Аптечка мамы');
-    expect(find.byType(BottomSheet), findsOneWidget);
-    await form.tapInSheet('Готово');
+    expect(find.byType(BottomSheet), findsNothing);
     await form.expectShown(find.text('Аптечка мамы'));
 
     await form.tap(find.text('+ Новое место'));
@@ -112,6 +122,12 @@ void main() {
       findsOneWidget,
     );
     expect(inSheet('Добавить место'), findsOneWidget);
+    await tester.tapAt(const Offset(195, 40)); // close over the scrim
+    await tester.pumpAndSettle();
+
+    await form.tap(find.text('Заметка'));
+    expect(inSheet('Будет видна в карточке упаковки'), findsOneWidget);
+    expect(inSheet('Сохранить'), findsOneWidget);
   });
 
   testWidgets('a new package opens its card with «Ещё одно»', (tester) async {
@@ -188,5 +204,34 @@ void main() {
     final form = PackageFormDriver(tester);
     await form.tap(find.text('Убрать из аптечки'));
     expect(find.text('Убрать Ибупрофен?'), findsOneWidget);
+  });
+
+  test('kit picker subtitle: own, own shared, someone else\'s', () {
+    Pharmacy kit({required String owner, required bool shared}) => Pharmacy(
+      id: 'k',
+      name: 'Дом',
+      ownerLabel: owner,
+      isShared: shared,
+      canEdit: true,
+    );
+    expect(
+      kitPickerSubtitle(kit(owner: 'Вы', shared: false), 165),
+      '165 лекарств',
+    );
+    expect(
+      kitPickerSubtitle(kit(owner: 'Вы', shared: true), 14),
+      'Общая · 14 лекарств',
+    );
+    expect(
+      kitPickerSubtitle(kit(owner: 'Ольга', shared: true), 3),
+      'Общая · владелец Ольга',
+    );
+  });
+
+  test('every mark of the «Для чего» sheet has a 16 pt chip icon', () {
+    expect(MedicinePurpose.picker, isNot(contains(MedicinePurpose.other)));
+    for (final purpose in MedicinePurpose.picker) {
+      expect(purpose.chipIcon, startsWith('symptom/'), reason: purpose.label);
+    }
   });
 }

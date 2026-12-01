@@ -11,12 +11,15 @@ import 'package:aptechka/features/medicines/domain/medicine.dart';
 import 'package:aptechka/features/medicines/domain/stock_level.dart';
 import 'package:aptechka/features/settings/domain/backup_codec.dart';
 import 'package:aptechka/features/settings/domain/app_settings.dart';
+import 'package:aptechka/features/inventory/presentation/widgets/catalog_item.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package_form_helpers.dart';
+
+import '../../support/demo_state.dart';
 
 void main() {
   // Saving shows «… добавлен в «Дом» · Ещё одно» (894:18224).
@@ -25,7 +28,7 @@ void main() {
     WidgetTester tester, {
     DrugCatalogService catalog = const DemoDrugCatalogService(),
   }) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues(demoPreferences());
     final container = ProviderContainer(
       overrides: [drugCatalogServiceProvider.overrideWithValue(catalog)],
     );
@@ -91,8 +94,8 @@ void main() {
       );
       expect(find.byKey(const ValueKey('drug-name-input')), findsNothing);
       expect(find.text('Заполните сами'), findsNothing);
-      expect(await form.quantity(), '10 таблеток');
-      expect(find.text('целая упаковка'), findsOneWidget);
+      // «Новая» from the catalog is a line, not a counter (890:15551).
+      await form.expectShown(find.text('Целая упаковка — 10 таблеток'));
       await form.expiryLater();
       await form.save();
       final medicine = lastSaved(container);
@@ -120,7 +123,8 @@ void main() {
       final container = await mount(tester);
       final form = PackageFormDriver(tester);
       expect(find.text('Заполните сами'), findsOneWidget);
-      await form.plus(6);
+      // An own medicine starts with «Не указано» (890:16557).
+      await form.plus(7);
       expect(await form.quantity(), '7 шт.');
       await form.enter('drug-name-input', 'нурофен капсулы 400');
       await choose(form, 'Нурофен Экспресс Форте');
@@ -191,7 +195,8 @@ void main() {
       final form = PackageFormDriver(tester);
       await form.enter('drug-name-input', 'лора');
       await choose(form, 'Лоратадин');
-      await form.tap(find.text('Изменить'));
+      // A tap on the catalog item makes the drug editable.
+      await form.tap(find.byType(CatalogItemCard));
       expect(await form.text('drug-name-input'), 'Лоратадин');
       await form.enter('drug-name-input', 'Свой препарат');
       await form.expectShown(find.text('Совпадений не найдено'));
@@ -251,20 +256,20 @@ void main() {
     final form = PackageFormDriver(tester);
     await form.enter('drug-name-input', 'Сироп от кашля');
     await form.chooseForm('Сироп, суспензия, раствор');
-    expect(find.text('Полный'), findsOneWidget);
+    await form.reveal(find.text('Полный'));
     expect(find.text('новый флакон'), findsOneWidget);
     await form.tap(find.text('Уже начата'));
     expect(find.text('Больше половины'), findsOneWidget);
+    // «Уже начата» of a liquid is opened: date and term are right here.
+    await form.expectShown(find.bySemanticsLabel('Дата вскрытия'));
     await form.tap(find.byKey(const ValueKey('package-expiry-input')));
     await form.tapInSheet('Готово');
     final now = DateTime.now();
     final expiry = DateTime(now.year + 1, now.month);
     expect(find.text(monthYearLabel(expiry)), findsOneWidget);
-    await form.tap(find.text('Флакон уже вскрыт'));
     await form.reveal(find.text(compactDate(now)));
     await form.tap(find.text('Срок после вскрытия'));
     await form.tapInSheet('6 месяцев');
-    await form.tapInSheet('Готово');
     await form.save();
     final medicine = lastSaved(container);
     expect(medicine.name, 'Сироп от кашля');
@@ -283,8 +288,8 @@ void main() {
     final form = PackageFormDriver(tester);
     await form.enter('drug-name-input', 'Термометр');
     await form.chooseForm('Прибор');
+    await form.reveal(find.text('Считать остаток'));
     expect(find.text('Остаток'), findsOneWidget);
-    expect(find.text('Считать остаток'), findsOneWidget);
     expect(find.text('Уже начата'), findsNothing);
     await form.tap(find.text('Без срока годности'));
     expect(find.byKey(const ValueKey('package-expiry-input')), findsNothing);

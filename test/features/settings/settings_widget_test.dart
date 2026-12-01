@@ -1,6 +1,7 @@
 import 'package:aptechka/app/app.dart';
 import 'package:aptechka/app/router.dart';
 import 'package:aptechka/app/routes.dart';
+import 'package:aptechka/core/ui/filter_chip.dart';
 import 'package:aptechka/features/settings/data/backup_files.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
 import 'package:aptechka/features/settings/domain/app_settings.dart';
@@ -9,6 +10,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../support/demo_state.dart';
 
 /// Replaces the share sheet and the file picker.
 class _FakeBackupFiles implements BackupFiles {
@@ -29,7 +32,7 @@ class _FakeBackupFiles implements BackupFiles {
 
 void main() {
   setUp(() {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues(demoPreferences());
     BackupStore.lastSavedAt.value = null;
   });
 
@@ -248,33 +251,31 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    final allChip = tester.widget<Text>(find.textContaining('Все · '));
+    Finder chip(String label) => find.widgetWithText(AppFilterChip, label);
+    final allChip = tester.widget<Text>(
+      find.descendant(of: chip('Все'), matching: find.text('Все')),
+    );
     expect(allChip.style!.color, isNot(Colors.black));
-    final emptyChip = find.textContaining('Нет в наличии ·');
-    await tester.ensureVisible(emptyChip);
+    // «3 · Фильтры» (825:4879): the chosen chip stays with «0», so a place
+    // without expired packages shows the empty card with «Сбросить фильтры».
+    final expired = chip('Срок истёк');
+    await tester.ensureVisible(expired);
     await tester.pumpAndSettle();
-    await tester.tap(emptyChip);
+    await tester.tap(expired);
     await tester.pumpAndSettle();
-    // «3 · Фильтры» (825:4879): an empty filter shows its own card.
-    expect(find.text('Все лекарства в наличии'), findsOneWidget);
-    await tester.tap(emptyChip);
+    await tester.ensureVisible(chip('Место: все'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Место: все'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Место: все'));
+    await tester.tap(chip('Место: все'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Верхняя полка').last);
     await tester.pumpAndSettle();
-    expect(find.text('Место: верхняя полка'), findsOneWidget);
-    await tester.ensureVisible(find.textContaining('Нет в наличии ·'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.textContaining('Нет в наличии ·'));
-    await tester.pumpAndSettle();
+    expect(chip('Верхняя полка'), findsOneWidget);
+    expect(find.text('Просроченных лекарств нет'), findsOneWidget);
     await tester.ensureVisible(find.text('Сбросить фильтры'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Сбросить фильтры'));
     await tester.pumpAndSettle();
-    expect(find.text('Место: все'), findsOneWidget);
+    expect(chip('Место: все'), findsOneWidget);
   });
 
   testWidgets('alerts and paused schedule respond to settings', (tester) async {
@@ -332,13 +333,13 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final empty = find.textContaining('Нет в наличии ·');
-    await tester.ensureVisible(empty);
+    final expired = find.widgetWithText(AppFilterChip, 'Срок истёк');
+    await tester.ensureVisible(expired);
     await tester.pumpAndSettle();
-    await tester.tap(empty);
+    await tester.tap(expired);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    await tester.tap(empty);
+    await tester.tap(expired);
     await tester.pumpAndSettle();
     appRouter.go('/');
     await tester.pumpAndSettle();

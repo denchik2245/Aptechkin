@@ -10,8 +10,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../support/demo_state.dart';
+
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() => SharedPreferences.setMockInitialValues(demoPreferences()));
 
   testWidgets(
     'three Figma menu items and separate search open real destinations',
@@ -37,17 +39,12 @@ void main() {
       expect(appRouter.routeInformationProvider.value.uri.path, '/settings');
       await tester.tap(find.byTooltip('Поиск'));
       await tester.pumpAndSettle();
-      expect(find.text('Лекарство во всех аптечках'), findsOneWidget);
+      expect(find.text('Название или вещество'), findsOneWidget);
       await tester.enterText(find.byType(TextField), 'Лоратадин');
       await tester.pumpAndSettle();
-      expect(
-        find.widgetWithText(PackageCard, 'Лоратадин'),
-        findsNWidgets(2),
-      );
+      expect(find.widgetWithText(PackageCard, 'Лоратадин'), findsNWidgets(2));
       expect(find.text('Ибупрофен'), findsNothing);
-      await tester.tap(
-        find.widgetWithText(PackageCard, 'Лоратадин').first,
-      );
+      await tester.tap(find.widgetWithText(PackageCard, 'Лоратадин').first);
       await tester.pumpAndSettle();
       expect(find.text('Где лежит'), findsOneWidget);
       await tester.scrollUntilVisible(

@@ -76,16 +76,47 @@ void main() {
     });
 
     test('low stock uses the threshold and the Russian plural', () {
-      expect(alert(package(expiry: later, quantity: 2))!.title,
-          'Осталось 2 таблетки');
+      expect(
+        alert(package(expiry: later, quantity: 2))!.title,
+        'Осталось 2 таблетки',
+      );
       expect(alert(package(expiry: later, quantity: 3)), isNull);
     });
 
-    test('used up keeps the package and offers removal', () {
+    test('used up keeps the package and offers a new one (875:13273)', () {
       final result = alert(package(expiry: later, quantity: 0))!;
       expect(result.title, 'Закончилось');
+      expect(result.text, 'Купили новый — добавьте упаковку');
       expect(result.tone, PackageAlertTone.info);
-      expect(result.action, PackageAlertAction.remove);
+      expect(result.action, PackageAlertAction.addPackage);
+    });
+
+    test('low stock only says to buy, no action (875:13118)', () {
+      final result = alert(package(expiry: later, quantity: 2))!;
+      expect(result.title, 'Осталось 2 таблетки');
+      expect(result.text, 'Пора купить новую упаковку');
+      expect(result.action, isNull);
+      final level = alert(
+        package(expiry: later, level: StockLevel.almostEmpty),
+      )!;
+      expect(level.title, 'Почти закончилось');
+      expect(level.text, 'Пора купить новый флакон');
+      expect(level.action, isNull);
+    });
+
+    test('short banner texts (комментарии 2026-11-27)', () {
+      expect(
+        alert(package(place: ''))!.text,
+        'Место и срок помогут найти упаковку и не пропустить просрочку',
+      );
+      expect(
+        alert(package())!.text,
+        'Ищите на упаковке «Годен до» или «Срок\u00a0годности»',
+      );
+      expect(
+        viewOnlyRemoveText('Сергей'),
+        'Убрать его может Сергей — у вас только просмотр',
+      );
     });
 
     test('no place and no term asks to complete the card', () {
@@ -106,8 +137,10 @@ void main() {
         alert(package(expiry: later, quantity: 0, level: StockLevel.full)),
         isNull,
       );
-      expect(alert(package(expiry: later, quantity: 0, tracksStock: false)),
-          isNull);
+      expect(
+        alert(package(expiry: later, quantity: 0, tracksStock: false)),
+        isNull,
+      );
     });
   });
 
@@ -120,10 +153,7 @@ void main() {
     });
 
     test('soon shows the exact date', () {
-      final result = packageExpiry(
-        package(expiry: DateTime(2026, 12, 1)),
-        now,
-      );
+      final result = packageExpiry(package(expiry: DateTime(2026, 12, 1)), now);
       expect(result.value, '1 декабря 2026');
       expect(result.tone, ExpiryTone.warning);
     });
@@ -169,16 +199,13 @@ void main() {
   });
 
   group('opening (875:12468)', () {
-    Medicine opened({
-      required DateTime at,
-      int? days,
-      DateTime? expiry,
-    }) => package(
-      expiry: expiry ?? DateTime(2027, 5, 31),
-      openedAt: at,
-      afterOpening: days,
-      level: StockLevel.moreThanHalf,
-    );
+    Medicine opened({required DateTime at, int? days, DateTime? expiry}) =>
+        package(
+          expiry: expiry ?? DateTime(2027, 5, 31),
+          openedAt: at,
+          afterOpening: days,
+          level: StockLevel.moreThanHalf,
+        );
 
     test('term runs: banner, hero and block', () {
       final item = opened(at: DateTime(2026, 11, 1), days: 30);
@@ -216,11 +243,7 @@ void main() {
       final alert = packageAlert(item, now)!;
       expect(alert.tone, PackageAlertTone.fail);
       expect(alert.title, 'Срок после вскрытия истёк');
-      expect(
-        alert.text,
-        'Флакон открыт 2 августа, его хранят 28 дней. Срок на упаковке ещё '
-        'идёт, но открытым флаконом пользоваться не стоит',
-      );
+      expect(alert.text, 'Открытым флаконом больше не пользуйтесь');
       expect(alert.action, PackageAlertAction.remove);
       final hero = packageExpiry(item, now);
       expect(hero.label, 'Срок после вскрытия истёк');
@@ -243,7 +266,10 @@ void main() {
     });
 
     test('term after opening not known', () {
-      final item = opened(at: DateTime(2026, 11, 1), expiry: DateTime(2027, 4, 30));
+      final item = opened(
+        at: DateTime(2026, 11, 1),
+        expiry: DateTime(2027, 4, 30),
+      );
       final alert = packageAlert(item, now)!;
       expect(alert.tone, PackageAlertTone.info);
       expect(alert.title, 'Нужен срок после вскрытия');
@@ -358,31 +384,39 @@ void main() {
       );
     });
 
-    test('course banner counts the days the remainder lasts', () {
+    test('«Лечение» row counts the days the supply lasts (1720:26244)', () {
       final state = withCourse(2);
       final course = packageCourse(state, state.medicines.first, now)!;
       expect(course.dose, 'По 1 таблетке 3 раза в день');
+      expect(course.schedule, '3 раза в день');
       expect(course.deducts, isTrue);
       expect(course.daysLeft, 1);
-      final alert = packageAlert(state.medicines.first, now, course: course)!;
-      expect(alert.tone, PackageAlertTone.warning);
-      expect(alert.title, 'В курсе «Простуда» · хватит на 1 день');
+      expect(course.title, 'В курсе «Простуда»');
+      expect(course.subtitle, '3 раза в день · запаса хватит на 1 день');
+      // A course is a row, not a banner: the banner is about the stock.
       expect(
-        alert.text,
-        'По 1 таблетке 3 раза в день. Остаток уменьшается, когда вы '
-        'отмечаете «Принял»',
+        packageAlert(state.medicines.first, now)!.title,
+        'Осталось 2 таблетки',
       );
-      expect(alert.action, PackageAlertAction.openCourse);
-      expect(alert.courseId, 'cold');
     });
 
-    test('enough for the course: calm banner without days', () {
+    test('the supply is every package of the medicine in the kit', () {
+      final state = withCourse(2);
+      final more = state.copyWith(
+        medicines: [
+          ...state.medicines,
+          package(id: 'bag', place: 'Сумка', quantity: 4, expiry: later),
+        ],
+      );
+      // 2 + 4 = 6 tablets, 3 a day.
+      expect(packageCourse(more, more.medicines.first, now)!.daysLeft, 2);
+    });
+
+    test('enough for the course: «до конца курса»', () {
       final state = withCourse(30);
       final course = packageCourse(state, state.medicines.first, now)!;
       expect(course.daysLeft, isNull);
-      final alert = packageAlert(state.medicines.first, now, course: course)!;
-      expect(alert.tone, PackageAlertTone.info);
-      expect(alert.title, 'В курсе «Простуда»');
+      expect(course.subtitle, '3 раза в день · запаса хватит до конца курса');
     });
 
     test('intakes marked today are already taken from the remainder', () {
@@ -402,20 +436,25 @@ void main() {
     test('no course, finished course or another medicine', () {
       final state = withCourse(2);
       expect(
-        packageCourse(state.copyWith(courses: const []), state.medicines.first, now),
+        packageCourse(
+          state.copyWith(courses: const []),
+          state.medicines.first,
+          now,
+        ),
         isNull,
       );
       final done = state.copyWith(
-        courses: [
-          state.courses.first.copyWith(status: CourseStatus.completed),
-        ],
+        courses: [state.courses.first.copyWith(status: CourseStatus.completed)],
       );
       expect(packageCourse(done, state.medicines.first, now), isNull);
     });
 
     test('dose wording and stock units', () {
-      MedicationReminder r(int amount, String unit, [IntakeFrequency f =
-          IntakeFrequency.daily]) => MedicationReminder(
+      MedicationReminder r(
+        int amount,
+        String unit, [
+        IntakeFrequency f = IntakeFrequency.daily,
+      ]) => MedicationReminder(
         id: 'x',
         medicineId: 'p',
         hour: 9,
@@ -428,7 +467,10 @@ void main() {
         frequency: f,
       );
       expect(courseDose([r(2, 'капсула')]), 'По 2 капсулы 1 раз в день');
-      expect(courseDose([r(5, 'капля'), r(5, 'капля')]), 'По 5 капель 2 раза в день');
+      expect(
+        courseDose([r(5, 'капля'), r(5, 'капля')]),
+        'По 5 капель 2 раза в день',
+      );
       expect(
         courseDose([r(1, 'таблетка', IntakeFrequency.alternate)]),
         'По 1 таблетке 1 раз в день через день',
@@ -545,20 +587,34 @@ void main() {
       expect(item.updatedAt, now);
       expect(item.stockUpdatedAt, now);
       expect(edited.kitById('home')!.checkedAt, now);
-      final moved = state.movePackage('p', kitId: 'home', place: 'Ящик', now: now);
+      final moved = state.movePackage(
+        'p',
+        kitId: 'home',
+        place: 'Ящик',
+        now: now,
+      );
       expect(moved.medicines.first.updatedAt, now);
       expect(moved.medicines.first.stockUpdatedAt, isNull);
     });
 
     test('new fields survive JSON', () {
-      final item = package(storage: '2–8 °C').copyWith(
-        addedAt: DateTime(2026, 10, 12),
-      );
+      final item = package(storage: '2–8 °C')
+          .copyWith(addedAt: DateTime(2026, 10, 12));
       final restored = Medicine.fromJson(item.toJson());
       expect(restored.storage, '2–8 °C');
       expect(restored.addedAt, DateTime(2026, 10, 12));
       expect(restored.updatedAt, isNull);
     });
+  });
+  test('«Дата вскрытия»: the last 12 months, no future days', () {
+    final today = DateTime(2026, 9, 10);
+    final months = openingMonths(today);
+    expect(months.length, 12);
+    expect(months.first, DateTime(2025, 10));
+    expect(months.last, DateTime(2026, 9));
+    expect(openingDays(DateTime(2026, 9), today), 10);
+    expect(openingDays(DateTime(2026, 2), today), 28);
+    expect(openingDays(DateTime(2025, 12), today), 31);
   });
 }
 

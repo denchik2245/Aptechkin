@@ -1,7 +1,9 @@
 import 'package:aptechka/core/ui/app_toast.dart';
+
 import 'dart:async';
 
 import 'package:aptechka/app/app.dart';
+import 'package:aptechka/core/ui/app_button.dart';
 import 'package:aptechka/app/router.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
 import 'package:aptechka/features/inventory/data/drug_catalog_service.dart';
@@ -15,6 +17,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package_form_helpers.dart';
+
+import '../../support/demo_state.dart';
 
 const _entries = [
   DrugCatalogEntry(
@@ -87,8 +91,9 @@ void main() {
   Future<ProviderContainer> mount(
     WidgetTester tester, {
     DrugCatalogService? catalog,
+    String path = '/medicine/variants?name=лоперамид',
   }) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues(demoPreferences());
     final container = ProviderContainer(
       overrides: [
         drugCatalogServiceProvider.overrideWithValue(catalog ?? _Catalog()),
@@ -111,7 +116,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    appRouter.push('/medicine/variants?name=лоперамид', extra: group);
+    appRouter.push(path, extra: group);
     await tester.pumpAndSettle();
     return container;
   }
@@ -133,41 +138,36 @@ void main() {
     await form.save();
   }
 
-  testWidgets(
-    'identical rows are one card; technical codes stay hidden (893:17423)',
-    (tester) async {
-      await mount(tester);
-      expect(find.text('Лоперамид'), findsOneWidget);
-      expect(find.text('Выберите, что у вас на упаковке'), findsOneWidget);
-      expect(find.text('Все · 2'), findsOneWidget);
-      expect(find.text('Капсулы · 1'), findsOneWidget);
-      expect(find.text('Таблетки · 1'), findsOneWidget);
-      expect(find.byKey(const ValueKey('catalog-entry-b')), findsNothing);
-      expect(find.text('Капсулы · 20 шт.'), findsOneWidget);
-      expect(find.textContaining('Обновление'), findsOneWidget);
-      expect(find.textContaining('GTIN'), findsNothing);
-      expect(find.textContaining('ЛП-'), findsNothing);
-      expect(tester.takeException(), isNull);
-    },
-  );
+  Future<void> next(WidgetTester tester) async {
+    final button = find.byKey(const ValueKey('variants-next'));
+    await tester.ensureVisible(button);
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+  }
 
-  testWidgets('form chips filter the packages; inactive records say so', (
+  testWidgets('steps: form chips with counts, one dose and size skipped', (
     tester,
   ) async {
     await mount(tester);
-    final tablets = find.byKey(const ValueKey('variant-filter-Таблетки'));
-    await tester.ensureVisible(tablets);
-    await tester.pumpAndSettle();
-    await tester.tap(tablets);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('catalog-entry-a')), findsNothing);
-    expect(find.byKey(const ValueKey('catalog-entry-c')), findsOneWidget);
-    expect(find.textContaining('запись недействующая'), findsOneWidget);
-    await tester.ensureVisible(find.text('Все · 2'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Все · 2'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('catalog-entry-a')), findsOneWidget);
+    // One dose for all packages: it goes into the title (1833:26928).
+    expect(find.text('Лоперамид, 2 мг'), findsOneWidget);
+    expect(find.text('Форма'), findsOneWidget);
+    expect(find.text('Дозировка'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('variant-filter-Капсулы')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('variant-filter-Таблетки')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('GTIN'), findsNothing);
+    expect(find.textContaining('ЛП-'), findsNothing);
+    final button = tester.widget<AppButton>(
+      find.byKey(const ValueKey('variants-next')),
+    );
+    expect(button.onPressed, isNull);
     expect(tester.takeException(), isNull);
   });
 
@@ -175,9 +175,9 @@ void main() {
     'group selection fills full package quantity without inventing record identity',
     (tester) async {
       final container = await mount(tester);
-      await reveal(tester, find.byKey(const ValueKey('catalog-entry-a')));
-      await tester.tap(find.byKey(const ValueKey('catalog-entry-a')));
+      await tester.tap(find.byKey(const ValueKey('variant-filter-Капсулы')));
       await tester.pumpAndSettle();
+      await next(tester);
       await save(tester);
       final added = container
           .read(appControllerProvider)
@@ -191,10 +191,31 @@ void main() {
       expect(added.registrationId, 'ЛП-005975');
       expect(added.quantity, 20);
       expect(added.expiryDate, isNull);
-      expect(find.text('Где лежит'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('a code unknown to the catalog reaches the saved package', (
+    tester,
+  ) async {
+    // «Нет в справочнике» → «Найти по названию» (890:15546).
+    const code = '04699999999990';
+    final container = await mount(
+      tester,
+      path: '/medicine/variants?name=лоперамид&code=$code',
+    );
+    await tester.tap(find.byKey(const ValueKey('variant-filter-Капсулы')));
+    await tester.pumpAndSettle();
+    await next(tester);
+    await save(tester);
+    final added = container
+        .read(appControllerProvider)
+        .requireValue
+        .medicines
+        .last;
+    expect(added.name, 'Лоперамид');
+    expect(added.gtin, code);
+  });
 
   testWidgets(
     'group selection restores from URL without choosing the first GTIN',
@@ -305,9 +326,13 @@ void main() {
         appRouter.push('/medicine/new', extra: _entries.first);
         await tester.pumpAndSettle();
         final form = PackageFormDriver(tester);
-        expect(await form.quantity(), '20 капсул');
-        if (edited) await form.minus(13);
-        await form.tap(find.text('Изменить'));
+        await form.expectShown(find.text('Целая упаковка — 20 капсул'));
+        if (edited) {
+          await form.tap(find.text('Уже начата'));
+          expect(await form.quantity(), '20 капсул');
+          await form.minus(13);
+        }
+        await form.tap(find.byType(CatalogItemCard));
         await form.enter('drug-name-input', 'Лоперами');
         final choice = find
             .descendant(
@@ -316,7 +341,11 @@ void main() {
             )
             .last;
         await form.tap(choice);
-        expect(await form.quantity(), edited ? '7 таблеток' : '10 таблеток');
+        if (edited) {
+          expect(await form.quantity(), '7 таблеток');
+        } else {
+          await form.expectShown(find.text('Целая упаковка — 10 таблеток'));
+        }
         await save(tester);
         final added = container
             .read(appControllerProvider)
@@ -408,10 +437,11 @@ void main() {
     appRouter.push('/medicine/new', extra: _entries.first);
     await tester.pumpAndSettle();
     final form = PackageFormDriver(tester);
-    expect(await form.quantity(), '20 капсул');
-    await form.tap(find.text('Изменить'));
+    await form.expectShown(find.text('Целая упаковка — 20 капсул'));
+    await form.tap(find.byType(CatalogItemCard));
     await form.enter('drug-name-input', 'Другой препарат');
-    expect(await form.quantity(), '1 шт.');
+    // An own medicine: the amount is unknown (890:16557).
+    expect(await form.quantity(), 'Не указано');
     expect(tester.takeException(), isNull);
   });
 }

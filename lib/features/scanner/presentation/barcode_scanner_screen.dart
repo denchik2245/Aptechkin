@@ -1,19 +1,25 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:aptechka/app/routes.dart';
 import 'package:aptechka/core/design/design.dart';
+import 'package:aptechka/core/platform/app_settings.dart';
+import 'package:aptechka/core/platform/web_launch.dart';
 import 'package:aptechka/core/ui/app_button.dart';
 import 'package:aptechka/core/ui/app_sheet.dart';
 import 'package:aptechka/core/ui/app_toast.dart';
 import 'package:aptechka/core/ui/nav_bars.dart';
+import 'package:aptechka/core/ui/status_banner.dart';
 import 'package:aptechka/core/utils/drug_text.dart';
 import 'package:aptechka/core/widgets/design_icon.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
+import 'package:aptechka/features/inventory/domain/bound_code.dart';
 import 'package:aptechka/features/inventory/data/drug_catalog_service.dart';
 import 'package:aptechka/features/inventory/presentation/widgets/package_card.dart';
 import 'package:aptechka/features/medicines/domain/medicine.dart';
 import 'package:aptechka/features/onboarding/data/onboarding_store.dart';
 import 'package:aptechka/features/inventory/domain/kit_operations.dart';
+import 'package:aptechka/features/inventory/domain/kit_search.dart';
 import 'package:aptechka/features/inventory/domain/quick_add.dart';
 import 'package:aptechka/features/scanner/application/add_batch.dart';
 import 'package:aptechka/features/scanner/domain/scanned_code.dart';
@@ -25,23 +31,30 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
-/// Figma section «Добавление препарата / 1 · Вход и сканирование» (890:15546).
+/// Figma sections «Добавление препарата / 1 · Вход и сканирование»
+/// (890:15546) and «3 · Несколько упаковок подряд» (890:15548).
 ///
-/// In the default mode a scan leads to the package form, to «Уже есть в
-/// аптечке» or to «Не нашли препарат по коду». With [pickOnly] the screen just
-/// returns the GTIN to the caller (form and catalog scan buttons).
-///
-/// With [batch] («3 · Несколько упаковок подряд», 890:15548) a found
-/// package is added from a quick card under the camera; the counter and the
-/// close button lead to the summary.
+/// A found package always comes up on the quick card over the dimmed
+/// camera; after «Добавить» the camera goes on, the title says «Добавлено N»
+/// and «Готово» opens the package (one) or the summary (several). A known
+/// package of the kit first asks «… уже есть». With [pickOnly] the screen
+/// just returns the GTIN to the caller (form and catalog scan buttons).
 class BarcodeScannerScreen extends ConsumerStatefulWidget {
   const BarcodeScannerScreen({
     this.pickOnly = false,
-    this.batch = false,
+    this.find = false,
+    this.keepBatch = false,
     super.key,
   });
   final bool pickOnly;
-  final bool batch;
+
+  /// Keeps the packages added so far ([AppRoutes.scannerMore]); otherwise
+  /// the scanner starts a new batch.
+  final bool keepBatch;
+
+  /// «Есть ли дома?» of the all-kits search (1531:24180): a hint instead of
+  /// «Найти по названию» and the gallery.
+  final bool find;
 
   @override
   ConsumerState<BarcodeScannerScreen> createState() =>
@@ -58,8 +71,12 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
   bool _busy = false;
   bool _torch = false;
 
-  /// The package on the quick card in [BarcodeScannerScreen.batch] mode.
+  /// The package on the quick card.
   (ScannedCode, DrugCatalogEntry)? _pending;
+
+  /// «Долго не считывается» (1751:26404): no code for 10 seconds.
+  Timer? _slowTimer;
+  bool _slow = false;
   bool _adding = false;
   String? _lastPlace;
 
@@ -72,15 +89,29 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
   @override
   void initState() {
     super.initState();
+    if (!widget.keepBatch && !widget.pickOnly) {
+      // After the first frame: providers can't change during build.
+      Future.microtask(() => ref.read(addBatchProvider.notifier).clear());
+    }
     if (_stage == _Stage.camera) _startCamera();
   }
 
   void _startCamera() {
     _controller ??= MobileScannerController(formats: _formats);
+    _armSlowHint();
+  }
+
+  void _armSlowHint() {
+    _slowTimer?.cancel();
+    if (mounted && _slow) setState(() => _slow = false);
+    _slowTimer = Timer(const Duration(seconds: 10), () {
+      if (mounted && _pending == null && !_busy) setState(() => _slow = true);
+    });
   }
 
   @override
   void dispose() {
+    _slowTimer?.cancel();
     _controller?.dispose();
     super.dispose();
   }
@@ -94,7 +125,13 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
     });
   }
 
-  void _searchByName() => context.pushReplacement(AppRoutes.medicineSelect);
+  /// [code] — a scanned code the catalog does not know: the drug found by
+  /// name keeps it.
+  void _searchByName([ScannedCode? code]) => context.pushReplacement(
+    code == null
+        ? AppRoutes.medicineSelect
+        : AppRoutes.medicineSelectForCode(code.gtin),
+  );
 
   Future<void> _onDetect(BarcodeCapture capture) async {
     if (_busy) return;
@@ -127,9 +164,12 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
         .firstOrNull;
     if (!mounted) return;
     if (code == null) {
+      // «На фото нет кода» (1751:26475).
       showAppToast(
         context,
-        'На фото не нашли код. Попробуйте другой снимок',
+        'На фото не нашли код',
+        actionLabel: 'Другое фото',
+        onAction: _pickFromGallery,
         bottomOffset: 24,
       );
       return;
@@ -144,23 +184,29 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
       context.pop(code.gtin);
       return;
     }
-    setState(() => _busy = true);
+    _slowTimer?.cancel();
+    setState(() {
+      _busy = true;
+      _slow = false;
+    });
     await _controller?.stop();
     try {
-      final entry = await ref
+      final catalogEntry = await ref
           .read(drugCatalogServiceProvider)
           .findByGtin(code.gtin);
+      final state = await ref.read(appControllerProvider.future);
+      final kit = state.selectedPharmacyOrNull;
+      // Not in the catalog, but saved earlier with this code.
+      final saved = catalogEntry != null
+          ? null
+          : packageWithCode(state, code.gtin, kitId: kit?.id);
+      final entry =
+          catalogEntry ?? (saved == null ? null : packageAsCatalogEntry(saved));
       if (!mounted) return;
       if (entry == null) {
         await _showNotFound(code);
         return;
       }
-      if (widget.batch) {
-        setState(() => _pending = (code, entry));
-        return;
-      }
-      final state = await ref.read(appControllerProvider.future);
-      final kit = state.selectedPharmacyOrNull;
       final existing = kit == null
           ? null
           : state
@@ -175,19 +221,22 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
       if (existing != null && kit != null) {
         await _showAlreadyThere(
           code,
+          entry,
           existing,
           kit.name,
           state.settings.expiryWarningDays,
         );
         return;
       }
-      _openForm(code);
+      setState(() => _pending = (code, entry));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  void _openForm(ScannedCode code) {
+  /// The full form (891:16634, 891:16803): it adds to the batch and comes
+  /// back to the camera.
+  Future<void> _openForm(ScannedCode code) async {
     final expiry = code.expiry?.toIso8601String().substring(0, 10);
     final location = Uri(
       path: AppRoutes.medicineNew,
@@ -195,18 +244,9 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
         'scanned': code.gtin,
         'source': code.kind.name,
         'expiry': ?expiry,
-        if (widget.batch) 'batch': '1',
+        'batch': '1',
       },
     ).toString();
-    if (widget.batch) {
-      // The form adds to the batch and comes back to the camera.
-      _openBatchForm(location);
-      return;
-    }
-    context.pushReplacement(location);
-  }
-
-  Future<void> _openBatchForm(String location) async {
     setState(() => _pending = null);
     await context.push<bool>(location);
     if (mounted) await _resume();
@@ -239,7 +279,7 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
             expiryDate: pick.expiry,
             location: pick.place,
             gtin: code.gtin,
-            catalogEntryId: entry.id,
+            catalogEntryId: savedCatalogEntryId(entry),
             manufacturer: value(entry.manufacturer),
             packageDescription: value(entry.packageDescription),
             registrationId: value(entry.registrationId),
@@ -266,11 +306,18 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
     }
   }
 
-  /// The close button and the counter: the summary once something was
-  /// added, otherwise just back.
-  void _finishBatch() {
-    if (ref.read(addBatchProvider).isEmpty) {
+  /// «Готово» after «Добавлено N»: the package card for one, the summary
+  /// «Несколько / Итог» (892:17128) for several.
+  void _finish() {
+    final ids = ref.read(addBatchProvider);
+    if (ids.isEmpty) {
       context.canPop() ? context.pop() : context.go(AppRoutes.inventory);
+      return;
+    }
+    if (ids.length == 1) {
+      final id = ids.single;
+      ref.read(addBatchProvider.notifier).clear();
+      context.pushReplacement(AppRoutes.medicine(id));
       return;
     }
     context.pushReplacement(AppRoutes.addSummary);
@@ -279,6 +326,7 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
   Future<void> _resume() async {
     if (mounted) setState(() => _busy = false);
     await _controller?.start();
+    _armSlowHint();
   }
 
   /// «Сканирование / Код не распознан» (713:2275).
@@ -322,9 +370,8 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Код считан, но такого препарата нет в справочнике. Найдите '
-                'его по названию или заполните карточку вручную — это займёт '
-                'минуту',
+                'Так бывает с БАДами и витаминами. Найдите его по названию '
+                'или заполните вручную',
                 textAlign: TextAlign.center,
                 style: AppTypography.bodySmall.copyWith(
                   color: palette.textSecondary,
@@ -354,7 +401,7 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
     if (!mounted) return;
     switch (action) {
       case 'search':
-        _searchByName();
+        _searchByName(code);
       case 'manual':
         _openForm(code);
       default:
@@ -362,9 +409,10 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
     }
   }
 
-  /// «Сканирование / Уже есть в аптечке» (891:16912).
+  /// «Сканирование / Уже есть в аптечке» (891:16912), for both codes.
   Future<void> _showAlreadyThere(
     ScannedCode code,
+    DrugCatalogEntry entry,
     Medicine existing,
     String kitName,
     int warningDays,
@@ -378,7 +426,9 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'В «$kitName» лежит другая упаковка. Это новая или та же самая?',
+              '${kitLocative(kitName)} уже лежит '
+              '${readableDrugName(existing.name)}. Это новая упаковка или '
+              'та же самая?',
               style: AppTypography.bodySmall.copyWith(
                 color: palette.textSecondary,
               ),
@@ -420,7 +470,7 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
     if (!mounted) return;
     switch (action) {
       case 'new':
-        _openForm(code);
+        setState(() => _pending = (code, entry));
       case 'open':
         context.pushReplacement(AppRoutes.medicine(existing.id));
       default:
@@ -432,6 +482,7 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final pending = _pending;
+    final added = ref.watch(addBatchProvider).length;
     return Scaffold(
       backgroundColor: palette.background,
       body: Stack(
@@ -440,19 +491,28 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
             bottom: false,
             child: Column(
               children: [
-                TitleNavBar.modal(
-                  title: 'Сканирование',
-                  onBack: widget.batch ? _finishBatch : null,
-                ),
-                if (widget.batch) _BatchMode(onCounter: _finishBatch),
+                // After the first package: «Добавлено N» and «Готово»
+                // instead of the cross (892:16870).
+                added > 0 && !widget.pickOnly
+                    ? TitleNavBar.modal(
+                        title: 'Добавлено $added',
+                        showLeading: false,
+                        onDone: _finish,
+                      )
+                    : TitleNavBar.modal(
+                        title: widget.find ? 'Есть ли дома?' : 'Сканирование',
+                      ),
                 Expanded(
                   child: _stage == _Stage.intro
                       ? _InfoCard(
+                          image:
+                              'assets/illustrations/scanner/camera-intro.png',
                           title: 'Сканируйте упаковку',
                           text:
-                              'Камера нужна, чтобы прочитать штрихкод или '
-                              'DataMatrix-код. Снимки никуда не отправляем',
-                          primaryLabel: 'Продолжить',
+                              'Прочитаем штрихкод или квадратный код на '
+                              'упаковке и найдём препарат в справочнике. '
+                              'Снимки никуда не отправляем',
+                          primaryLabel: 'Включить камеру',
                           onPrimary: _allowCamera,
                           onSecondary: _searchByName,
                         )
@@ -461,13 +521,21 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
               ],
             ),
           ),
-          if (pending != null)
+          if (pending != null) ...[
+            // «Overlay» (1786:26625): the camera dims under the card.
+            Positioned.fill(
+              child: GestureDetector(
+                onTap: _adding ? null : _skip,
+                child: ColoredBox(color: palette.scrim),
+              ),
+            ),
             Positioned(
               left: 0,
               right: 0,
               bottom: 0,
               child: _quickCard(pending),
             ),
+          ],
         ],
       ),
     );
@@ -501,17 +569,31 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
         if (error == null) return _viewfinder(context, controller);
         final denied =
             error.errorCode == MobileScannerErrorCode.permissionDenied;
+        // «Нет доступа к камере · Safari» (1751:26533): the site setting is
+        // changed in Safari, then the user tries again.
+        final safari = denied && isIphoneSafariTab;
         return _InfoCard(
+          image: 'assets/illustrations/scanner/camera-denied.png',
           title: denied ? 'Нет доступа к камере' : 'Камера недоступна',
-          text: denied
+          text: safari
+              ? 'Safari запретил камеру для этого сайта. Разрешите её в '
+                    'настройках сайта:'
+              : denied
               ? 'Разрешите доступ в настройках, чтобы сканировать коды на '
                     'упаковках. Или найдите лекарство по названию'
               : 'Не удалось включить камеру. Попробуйте ещё раз или найдите '
                     'лекарство по названию',
-          primaryLabel: denied ? 'Открыть настройки' : 'Попробовать ещё раз',
-          // Re-requests access; where the system remembers a refusal the
-          // user changes it in the system settings.
-          onPrimary: controller.start,
+          steps: safari
+              ? const [
+                  'Нажмите «аА» в адресной строке',
+                  'Откройте «Настройки веб-сайта»',
+                  'В строке «Камера» выберите «Разрешить»',
+                ]
+              : const [],
+          primaryLabel: denied && !safari
+              ? 'Открыть настройки'
+              : 'Попробовать ещё раз',
+          onPrimary: denied && !safari ? openCameraSettings : controller.start,
           onSecondary: _searchByName,
         );
       },
@@ -577,51 +659,92 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
                                 ),
                               ),
                             ),
+                            // Gallery next to the torch (891:16463); web
+                            // can't read codes from a photo.
+                            if (!kIsWeb && !widget.find)
+                              Positioned(
+                                right: 16 + 40 + 8,
+                                bottom: 16,
+                                child: Semantics(
+                                  button: true,
+                                  label: 'Выбрать фото из галереи',
+                                  excludeSemantics: true,
+                                  child: GestureDetector(
+                                    onTap: _busy ? null : _pickFromGallery,
+                                    child: const DesignIcon(
+                                      'scan/gallery-40',
+                                      size: 40,
+                                    ),
+                                  ),
+                                ),
+                              ),
                             if (_busy) const Center(child: _Recognising()),
                           ],
                         ),
                       ),
                     ),
-                    const SizedBox(height: 35),
-                    Text(
-                      'Наведите камеру на одно из:',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.bodyLarge.copyWith(
-                        color: palette.textPrimary,
+                    const SizedBox(height: 28),
+                    // «Долго не считывается» (1751:26404): a hint in place
+                    // of the code kinds.
+                    if (_slow)
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 358),
+                        child: const StatusBanner(
+                          tone: StatusBannerTone.info,
+                          title: 'Не получается считать код?',
+                          text:
+                              'Поднесите упаковку ближе и держите ровно. В '
+                              'темноте включите фонарик',
+                        ),
+                      )
+                    else ...[
+                      Text(
+                        'Наведите камеру на любой из кодов',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.bodyLarge.copyWith(
+                          color: palette.textPrimary,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 16),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 358),
-                      child: const _CodeKinds(),
-                    ),
-                    const Spacer(),
-                    const SizedBox(height: 24),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 358),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          AppButton(
+                      const SizedBox(height: 16),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 358),
+                        child: const _CodeKinds(),
+                      ),
+                    ],
+                    if (widget.find) ...[
+                      const SizedBox(height: 16),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 358),
+                        child: Text(
+                          'Покажем, есть ли это лекарство в ваших аптечках. '
+                          'Если нет — найдём лекарства с тем же действующим '
+                          'веществом.',
+                          style: AppTypography.bodySmall.copyWith(
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                      ),
+                      const Spacer(),
+                    ] else ...[
+                      const Spacer(),
+                      const SizedBox(height: 24),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 358),
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: AppButton.secondary(
                             label: 'Найти по названию',
-                            icon: const DesignIcon(
-                              'scan/search-white',
+                            icon: DesignIcon(
+                              'search-20',
                               size: 20,
+                              color: palette.textPrimary,
                             ),
                             onPressed: _searchByName,
                           ),
-                          if (!kIsWeb) ...[
-                            const SizedBox(height: 8),
-                            AppButton.secondary(
-                              label: 'Выбрать из галереи',
-                              icon: const DesignIcon('scan/gallery', size: 20),
-                              onPressed: _busy ? null : _pickFromGallery,
-                            ),
-                          ],
-                        ],
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
@@ -634,18 +757,23 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
 }
 
 /// Card from «Перед доступом к камере» (891:16411) and «Нет доступа к
-/// камере» (713:2225).
+/// камере» (713:2225, 1751:26533): a 230 pt illustration over the top edge,
+/// title and text 8 apart, Safari's steps on a plate, buttons 24 below.
 class _InfoCard extends StatelessWidget {
   const _InfoCard({
+    required this.image,
     required this.title,
     required this.text,
     required this.primaryLabel,
     required this.onPrimary,
     required this.onSecondary,
+    this.steps = const [],
   });
 
+  final String image;
   final String title;
   final String text;
+  final List<String> steps;
   final String primaryLabel;
   final VoidCallback onPrimary;
   final VoidCallback onSecondary;
@@ -653,50 +781,92 @@ class _InfoCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 24, 16, 24),
-      child: Center(
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 93 + 16, 16, 24),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 358),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
-            decoration: BoxDecoration(
-              color: palette.surfaceCard,
-              borderRadius: BorderRadius.circular(AppRadius.lg),
+          constraints: BoxConstraints(
+            minHeight: (constraints.maxHeight - 93 - 40).clamp(
+              0,
+              double.infinity,
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Image.asset(
-                    'assets/illustrations/onboarding/scan.png',
-                    width: 200,
-                    height: 200,
-                    excludeFromSemantics: true,
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 358),
+              child: Stack(
+                clipBehavior: Clip.none,
+                alignment: Alignment.topCenter,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(24, 120, 24, 24),
+                    decoration: BoxDecoration(
+                      color: palette.surfaceCard,
+                      borderRadius: BorderRadius.circular(AppRadius.lg),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          title,
+                          textAlign: TextAlign.center,
+                          style: AppTypography.h3.copyWith(
+                            color: palette.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          text,
+                          textAlign: TextAlign.center,
+                          style: AppTypography.bodySmall.copyWith(
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                        if (steps.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: palette.surfacePlate,
+                              borderRadius: BorderRadius.circular(AppRadius.sm),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                for (final (i, step) in steps.indexed) ...[
+                                  if (i > 0) const SizedBox(height: 8),
+                                  Text(
+                                    '${i + 1}. $step',
+                                    style: AppTypography.bodySmall.copyWith(
+                                      color: palette.textPrimary,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 24),
+                        AppButton(label: primaryLabel, onPressed: onPrimary),
+                        const SizedBox(height: 8),
+                        AppButton.secondary(
+                          label: 'Найти по названию',
+                          onPressed: onSecondary,
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  title,
-                  textAlign: TextAlign.center,
-                  style: AppTypography.h3.copyWith(color: palette.textPrimary),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  text,
-                  textAlign: TextAlign.center,
-                  style: AppTypography.bodySmall.copyWith(
-                    color: palette.textSecondary,
+                  Positioned(
+                    top: -93,
+                    child: Image.asset(
+                      image,
+                      width: 230,
+                      height: 230,
+                      excludeFromSemantics: true,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 16),
-                AppButton(label: primaryLabel, onPressed: onPrimary),
-                const SizedBox(height: 8),
-                AppButton.secondary(
-                  label: 'Найти по названию',
-                  onPressed: onSecondary,
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -828,67 +998,9 @@ class _CodeKinds extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            kind('scan/datamatrix', 'DataMatrix-код'),
+            kind('scan/datamatrix', 'Квадратный код'),
             Container(width: 1, color: palette.divider),
-            kind('scan/barcode', 'Штрих-код'),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// «mode» (892:16942): «Несколько подряд» and «Добавлено N».
-class _BatchMode extends ConsumerWidget {
-  const _BatchMode({required this.onCounter});
-  final VoidCallback onCounter;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final palette = context.palette;
-    final count = ref.watch(addBatchProvider).length;
-    final style = AppTypography.labelLarge;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            Container(
-              padding: const EdgeInsets.fromLTRB(12, 10, 16, 10),
-              decoration: BoxDecoration(
-                color: palette.surfaceChoice,
-                borderRadius: BorderRadius.circular(AppRadius.xl),
-              ),
-              child: Text(
-                'Несколько подряд',
-                style: style.copyWith(color: palette.textOnAccent),
-              ),
-            ),
-            Semantics(
-              button: true,
-              hint: 'Показать добавленные',
-              child: Material(
-                color: palette.surfaceCard,
-                borderRadius: BorderRadius.circular(20),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: count == 0 ? null : onCounter,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    child: Text(
-                      'Добавлено $count',
-                      style: style.copyWith(color: palette.textPrimary),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+            kind('scan/barcode', 'Штрихкод'),
           ],
         ),
       ),

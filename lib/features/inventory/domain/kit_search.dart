@@ -103,12 +103,7 @@ KitSearchResult searchKits(
   final normalized = normalizeSearchText(query);
   if (normalized.isEmpty) return const KitSearchIdle();
   final kits = _kitsInOrder(state);
-  final kitCount = russianCount(
-    kits.length,
-    'аптечке',
-    'аптечках',
-    'аптечках',
-  );
+  final kitCount = russianCount(kits.length, 'аптечке', 'аптечках', 'аптечках');
   final purpose = symptomQuery(query);
   if (purpose != null) {
     return _bySymptom(state, kits, purpose, now, warningDays, kitCount);
@@ -270,7 +265,13 @@ String _lowerFirst(String text) =>
 
 final _singleRussianWord = RegExp(r'^[А-ЯЁа-яё]+$');
 
-/// «В «Доме»», «В «Даче»»; a name that cannot be safely declined keeps the
+/// [kitLocative] inside a sentence: «в «Доме»», «на «Даче»».
+String kitLocativeLower(String name) {
+  final text = kitLocative(name);
+  return text[0].toLowerCase() + text.substring(1);
+}
+
+/// «В «Доме»», «На «Даче»»; a name that cannot be safely declined keeps the
 /// nominative: «В аптечке «Аптечка мамы»».
 String kitLocative(String name) {
   final trimmed = name.trim();
@@ -280,6 +281,8 @@ String kitLocative(String name) {
   }
   final lower = trimmed.toLowerCase();
   final stem = trimmed.substring(0, trimmed.length - 1);
+  // «на даче», as people say it.
+  if (lower == 'дача') return 'На «Даче»';
   if (lower.endsWith('ия')) return quoted('$stemи');
   if (lower.endsWith('а') || lower.endsWith('я')) return quoted('$stemе');
   const consonants = 'бвгджзклмнпрстфхцчшщ';
@@ -287,4 +290,136 @@ String kitLocative(String name) {
     return quoted('$trimmedе');
   }
   return 'В аптечке «$trimmed»';
+}
+
+/// One row of «Что есть от…» on «Поиск / Начало» (1591:25319): a «Для чего»
+/// mark and how many packages with it lie in all kits.
+typedef SymptomCount = ({MedicinePurpose purpose, int count});
+
+/// Marks found in all kits, most packages first; used-up packages and marks
+/// without packages are left out.
+List<SymptomCount> symptomCounts(AppState state) {
+  final counts = <MedicinePurpose, int>{};
+  for (final package in state.medicines) {
+    if (package.quantity <= 0) continue;
+    for (final purpose in package.purposes) {
+      counts[purpose] = (counts[purpose] ?? 0) + 1;
+    }
+  }
+  final rows = [
+    for (final purpose in MedicinePurpose.values)
+      if ((counts[purpose] ?? 0) > 0)
+        (purpose: purpose, count: counts[purpose]!),
+  ];
+  // Stable for equal counts: the picker order of [MedicinePurpose].
+  rows.sort((a, b) => b.count.compareTo(a.count));
+  return rows;
+}
+
+/// More than six rows: the first five and «Ещё N».
+const symptomRowsShown = 6;
+
+/// Banner over the results of «Поиск / Сканер»: «Уже есть» (1532:24129)
+/// or «… не нашли» (1532:24360).
+class KitSearchBanner {
+  const KitSearchBanner({
+    required this.found,
+    required this.title,
+    required this.text,
+  });
+
+  /// `true` — the scanned medicine itself is at home (ok banner),
+  /// `false` — only one with the same active ingredient (info banner).
+  final bool found;
+  final String title;
+  final String text;
+}
+
+/// Results of a scanned package: the same medicine by name, otherwise
+/// packages with its active ingredient (no ingredient note on the cards).
+class KitSearchScanned extends KitSearchResult {
+  const KitSearchScanned(this.banner, this.groups);
+  final KitSearchBanner banner;
+  final List<KitSearchGroup> groups;
+}
+
+/// «Поиск / Сканер — есть дома», «… есть по веществу», «… нет дома»
+/// (1532:24129, 1532:24360, 1532:24783). [name] is the readable catalog
+/// name («Панадол»), [ingredient] its active ingredient.
+KitSearchResult searchKitsForScan(
+  AppState state, {
+  required String name,
+  required String ingredient,
+}) {
+  final kits = _kitsInOrder(state);
+  final byName = normalizeSearchText(name);
+  final byIngredient = normalizeSearchText(ingredient);
+  List<KitSearchGroup> collect(bool Function(Medicine) matches) => [
+    for (final kit in kits)
+      if (state.medicinesIn(kit.id).where(matches).toList() case final found
+          when found.isNotEmpty)
+        KitSearchGroup(
+          _kitTitle(kit, found.length),
+          [for (final package in found) KitSearchHit(package)]
+            ..sort((a, b) => compareByExpiry(a.package, b.package)),
+        ),
+  ];
+
+  final same = byName.isEmpty
+      ? const <KitSearchGroup>[]
+      : collect(
+          (package) => normalizeSearchText(package.name).contains(byName),
+        );
+  if (same.isNotEmpty) {
+    final packages = [
+      for (final group in same)
+        for (final hit in group.hits) hit.package,
+    ];
+    final count = russianCount(
+      packages.length,
+      'упаковка',
+      'упаковки',
+      'упаковок',
+    );
+    return KitSearchScanned(
+      KitSearchBanner(
+        found: true,
+        title: 'Уже есть',
+        text: '$count ${_inKits(state, packages)}',
+      ),
+      same,
+    );
+  }
+  final similar = byIngredient.isEmpty
+      ? const <KitSearchGroup>[]
+      : collect((package) {
+          final own = normalizeSearchText(package.activeIngredient ?? '');
+          return own.isNotEmpty &&
+              (own.contains(byIngredient) || byIngredient.contains(own));
+        });
+  if (similar.isNotEmpty) {
+    return KitSearchScanned(
+      KitSearchBanner(
+        found: false,
+        title: '«$name» не нашли',
+        text:
+            'Есть с тем же действующим веществом: '
+            '${ingredient.trim().toLowerCase()}',
+      ),
+      similar,
+    );
+  }
+  final kitCount = russianCount(kits.length, 'аптечке', 'аптечках', 'аптечках');
+  return KitSearchNothing(
+    'Искали «$name» и лекарства с тем же действующим веществом в '
+    '$kitCount.',
+  );
+}
+
+/// «в аптечке «Дом»», «в аптечках «Дом» и «Аптечка мамы»».
+String _inKits(AppState state, List<Medicine> packages) {
+  final text = foundInKitsText(state, packages, verb: '').trim();
+  // Only the kits here: drop the place that [foundInKitsText] adds for one.
+  final dash = text.indexOf(' — ');
+  return dash < 0 ? text : text.substring(0, dash);
 }

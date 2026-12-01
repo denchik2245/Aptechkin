@@ -3,7 +3,6 @@ import 'package:aptechka/app/router.dart';
 import 'package:aptechka/app/routes.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
 import 'package:aptechka/features/inventory/presentation/kit_state_screen.dart';
-import 'package:aptechka/features/inventory/presentation/widgets/category_row.dart';
 import 'package:aptechka/features/inventory/presentation/widgets/package_card.dart';
 import 'package:aptechka/features/medicines/domain/medicine_purpose.dart';
 import 'package:aptechka/features/settings/domain/app_settings.dart';
@@ -12,6 +11,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../support/demo_state.dart';
+
 void main() {
   Future<ProviderContainer> pumpApp(
     WidgetTester tester,
@@ -19,7 +20,7 @@ void main() {
     Size size = const Size(390, 844),
     double textScale = 1,
   }) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues(demoPreferences());
     final container = ProviderContainer();
     addTearDown(container.dispose);
     await container.read(appControllerProvider.future);
@@ -55,41 +56,50 @@ void main() {
     return container;
   }
 
-  testWidgets('kit menu opens «Состояние аптечки»', (tester) async {
+  testWidgets('kit menu opens «Что есть от…»', (tester) async {
     await pumpApp(tester, AppRoutes.inventory);
     await tester.tap(find.byTooltip('Меню аптечки'));
     await tester.pumpAndSettle();
-    expect(find.text('Состояние аптечки'), findsOneWidget);
-    expect(find.text('В 7 категориях лекарств нет или мало'), findsOneWidget);
-    await tester.tap(find.text('Состояние аптечки'));
+    expect(find.text('Что есть от…'), findsOneWidget);
+    expect(find.text('Всё в порядке'), findsOneWidget);
+    await tester.tap(find.text('Что есть от…'));
     await tester.pumpAndSettle();
     expect(find.byType(KitStateScreen), findsOneWidget);
   });
 
-  testWidgets('categories, low category and empty category', (tester) async {
-    await pumpApp(tester, AppRoutes.kitState('home'));
-    expect(find.text('«Дом» по категориям'), findsOneWidget);
-    expect(find.text('Нет или мало'), findsOneWidget);
-    expect(find.text('1 упаковка'), findsOneWidget);
-    expect(find.byType(CategoryRow), findsWidgets);
-    await tester.scrollUntilVisible(
-      find.text('Температура и боль'),
-      200,
-      scrollable: find.byType(Scrollable).first,
+  testWidgets('groups, a low category and an empty one', (tester) async {
+    final container = await pumpApp(tester, AppRoutes.kitState('home'));
+    expect(find.text('Аптечка «Дом»'), findsOneWidget);
+    expect(
+      find.text('По вашим отметкам «Для чего», срокам и остатку'),
+      findsOneWidget,
     );
-    expect(find.text('Достаточно'), findsNWidgets(2)); // label and pill
-    expect(find.text('2 упаковки'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('Аллергия'),
-      -200,
-      scrollable: find.byType(Scrollable).first,
-    );
+    expect(find.text('Есть'), findsOneWidget);
+    expect(find.text('Ибупрофен · 14 таблеток'), findsOneWidget);
+    expect(find.text('Нет в «Доме»'), findsOneWidget);
+
+    final loratadine = container
+        .read(appControllerProvider)
+        .requireValue
+        .medicines
+        .firstWhere(
+          (item) => item.name == 'Лоратадин' && item.pharmacyId == 'home',
+        );
+    await container
+        .read(appControllerProvider.notifier)
+        .setQuantity(loratadine.id, 1);
+    await tester.pumpAndSettle();
+    expect(find.text('Требуют внимания'), findsOneWidget);
+    expect(find.text('Лоратадин — 1 таблетка'), findsOneWidget);
 
     await tester.tap(find.text('Аллергия'));
     await tester.pumpAndSettle();
     expect(find.text('Осталось мало'), findsOneWidget);
     expect(
-      find.text('Одна упаковка. Ещё есть в аптечке «Аптечка мамы» — кухонный шкаф'),
+      find.text(
+        'Лоратадин — 1 таблетка. Ещё есть в аптечке «Аптечка мамы» — '
+        'кухонный шкаф',
+      ),
       findsOneWidget,
     );
     expect(find.text('Аптечка мамы · Кухонный шкаф'), findsOneWidget);
@@ -98,18 +108,28 @@ void main() {
 
     appRouter.pop();
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.text('Живот'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.tap(find.text('Живот'));
+    appRouter.push(AppRoutes.kitStateCategory('home', 'stomach'));
     await tester.pumpAndSettle();
     expect(find.text('Нет лекарств для живота'), findsOneWidget);
     expect(find.textContaining('с отметкой «Живот»'), findsOneWidget);
   });
 
-  testWidgets('low stock banner leads to the kit state', (tester) async {
+  testWidgets('expired category offers «Убрать …»', (tester) async {
+    final container = await pumpApp(tester, AppRoutes.inventory);
+    final controller = container.read(appControllerProvider.notifier);
+    await controller.setPurposes('ibuprofen-demo', const []);
+    await controller.setPurposes('drops-demo', const []);
+    appRouter.push(AppRoutes.kitStateCategory('home', 'fever'));
+    await tester.pumpAndSettle();
+    expect(find.text('Срок истёк'), findsOneWidget);
+    await tester.tap(find.text('Убрать Ибупрофен'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ибупрофен убран из аптечки'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('low stock banner only says to buy (875:13118)', (tester) async {
     final container = await pumpApp(tester, AppRoutes.inventory);
     await container
         .read(appControllerProvider.notifier)
@@ -117,9 +137,8 @@ void main() {
     appRouter.push(AppRoutes.medicine('ibuprofen-demo'));
     await tester.pumpAndSettle();
     expect(find.text('Осталось 1 таблетка'), findsOneWidget);
-    await tester.tap(find.text('Состояние аптечки'));
-    await tester.pumpAndSettle();
-    expect(find.byType(KitStateScreen), findsOneWidget);
+    expect(find.text('Пора купить новую упаковку'), findsOneWidget);
+    expect(find.text('Что есть от…'), findsNothing);
   });
 
   testWidgets('narrow screen and large text do not overflow', (tester) async {

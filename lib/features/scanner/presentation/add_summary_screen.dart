@@ -67,7 +67,7 @@ class AddSummaryScreen extends ConsumerWidget {
                   AppButton.secondary(
                     label: 'Сканировать ещё',
                     onPressed: () =>
-                        context.pushReplacement(AppRoutes.scannerBatch),
+                        context.pushReplacement(AppRoutes.scannerMore),
                   ),
                 ],
               ),

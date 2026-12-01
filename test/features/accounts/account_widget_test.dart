@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../support/demo_state.dart';
+
 void main() {
   testWidgets(
     'narrow screen with large text: demo email, import and logout preserve guest data',
@@ -17,7 +19,7 @@ void main() {
         await tester.binding.setSurfaceSize(null);
         tester.platformDispatcher.clearTextScaleFactorTestValue();
       });
-      SharedPreferences.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues(demoPreferences());
       final container = ProviderContainer();
       addTearDown(container.dispose);
       appRouter.go('/account');

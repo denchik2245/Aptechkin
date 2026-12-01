@@ -87,13 +87,7 @@ class AppToast extends StatelessWidget {
           decoration: BoxDecoration(
             color: palette.surfaceChoice,
             borderRadius: BorderRadius.circular(AppRadius.xl),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x331C1A33),
-                blurRadius: 12,
-                offset: Offset(0, 8),
-              ),
-            ],
+            boxShadow: AppShadows.strong(palette),
           ),
           child: Row(
             children: [

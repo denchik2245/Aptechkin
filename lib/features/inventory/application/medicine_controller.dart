@@ -139,6 +139,7 @@ class AppController extends AsyncNotifier<AppState> {
     if (current.isKitNameTaken(name)) {
       throw StateError('Аптечка «${name.trim()}» уже есть');
     }
+    final now = DateTime.now();
     final pharmacy = Pharmacy(
       id: _uuid.v4(),
       name: name.trim(),
@@ -146,7 +147,8 @@ class AppController extends AsyncNotifier<AppState> {
       isShared: false,
       canEdit: true,
       icon: icon ?? KitIcon.suggest(name),
-      checkedAt: DateTime.now(),
+      checkedAt: now,
+      createdAt: now,
       ownerAccountId: current.profileScopeId == 'guest'
           ? null
           : current.profileScopeId,
@@ -197,6 +199,18 @@ class AppController extends AsyncNotifier<AppState> {
     return current;
   }
 
+  /// Long-press drag in «Мои аптечки».
+  Future<void> reorderPharmacies(List<String> ids) async {
+    await _commit(state.requireValue.reorderKits(ids));
+  }
+
+  /// Leaves someone else's kit. Returns the previous state for «Отменить».
+  Future<AppState> leavePharmacy(String id) async {
+    final current = state.requireValue;
+    await _commit(current.leaveKit(id));
+    return current;
+  }
+
   bool _canEdit(AppState state, String kitId) =>
       state.kitById(kitId)?.canEdit == true;
 
@@ -237,10 +251,8 @@ class AppController extends AsyncNotifier<AppState> {
   );
 
   /// «Добавить заметку» from the package card; an empty note removes it.
-  Future<void> setNotes(String medicineId, String notes) => _editPackage(
-    medicineId,
-    (item) => item.copyWith(notes: notes.trim()),
-  );
+  Future<void> setNotes(String medicineId, String notes) =>
+      _editPackage(medicineId, (item) => item.copyWith(notes: notes.trim()));
 
   /// «Отметить вскрытие»: opened on [openedAt] (today by default), usable
   /// for [afterOpeningDays] days after that.
@@ -332,10 +344,12 @@ class AppController extends AsyncNotifier<AppState> {
     await _commit(current.renamePlace(kitId, from, to));
   }
 
-  Future<void> deletePlace(String kitId, String place) async {
+  /// Returns the previous state for «Отменить» (1407:21646).
+  Future<AppState> deletePlace(String kitId, String place) async {
     final current = state.requireValue;
-    if (!_canEdit(current, kitId)) return;
+    if (!_canEdit(current, kitId)) return current;
     await _commit(current.deletePlace(kitId, place));
+    return current;
   }
 
   Future<void> reorderPlaces(String kitId, List<String> ordered) async {
@@ -345,9 +359,8 @@ class AppController extends AsyncNotifier<AppState> {
   }
 
   /// Restores a snapshot returned by a destructive action (undo).
-  Future<void> restoreSnapshot(AppState snapshot) => _commit(
-    snapshot.copyWith(settings: state.requireValue.settings),
-  );
+  Future<void> restoreSnapshot(AppState snapshot) =>
+      _commit(snapshot.copyWith(settings: state.requireValue.settings));
 
   Future<void> updatePackage({
     required String medicineId,

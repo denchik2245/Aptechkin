@@ -31,29 +31,17 @@ enum PackageAlertAction {
   /// «Указать срок» после вскрытия.
   setAfterOpening,
 
-  /// «Открыть курс».
-  openCourse,
-
-  /// «Состояние аптечки» (863:12157) on «Осталось …» / «Почти закончилось».
-  kitState,
+  /// «Добавить упаковку» of the same medicine on «Закончилось» (875:13273).
+  addPackage,
 }
 
 /// The «status banner» above the package hero.
 class PackageAlert {
-  const PackageAlert(
-    this.tone,
-    this.title,
-    this.text, [
-    this.action,
-    this.courseId,
-  ]);
+  const PackageAlert(this.tone, this.title, this.text, [this.action]);
   final PackageAlertTone tone;
   final String title;
   final String text;
   final PackageAlertAction? action;
-
-  /// The course «Открыть курс» leads to.
-  final String? courseId;
 }
 
 /// Counted in pieces (`count`), approximately (`level`) or not at all
@@ -106,23 +94,23 @@ bool expiredAfterOpening(Medicine package, DateTime now) {
       !printed.isBefore(today);
 }
 
-/// One banner at most, the most important first: expired, used up,
-/// sparse card, unknown expiry, expiring soon, low stock, fridge.
+/// One banner at most, only about the term and the remainder, the most
+/// important first: expired, used up, sparse card, unknown expiry,
+/// expiring soon, low stock, fridge. A course is the «Лечение» row, not a
+/// banner (1720:26244), so «скоро истекает» and the course show together.
 PackageAlert? packageAlert(
   Medicine package,
   DateTime now, {
   int warningDays = 30,
   int lowStockThreshold = 2,
-  PackageCourse? course,
 }) {
   final status = package.statusAt(now, warningDays: warningDays);
   if (expiredAfterOpening(package, now)) {
     return PackageAlert(
       PackageAlertTone.fail,
       'Срок после вскрытия истёк',
-      'Флакон открыт ${_dayMonth(package.openedAt!, now)}, его хранят '
-          '${afterOpeningLabel(package.afterOpeningDays!)}. Срок на упаковке ещё идёт, '
-          'но открытым флаконом пользоваться не стоит',
+      // When it was opened and how long it keeps is in «После вскрытия».
+      'Открытым ${containerFor(package.form)}ом больше не пользуйтесь',
       PackageAlertAction.remove,
     );
   }
@@ -138,16 +126,15 @@ PackageAlert? packageAlert(
     return const PackageAlert(
       PackageAlertTone.info,
       'Закончилось',
-      'Упаковка осталась в аптечке, чтобы было видно, чего не хватает',
-      PackageAlertAction.remove,
+      'Купили новый — добавьте упаковку',
+      PackageAlertAction.addPackage,
     );
   }
   if (isSparse(package)) {
     return const PackageAlert(
       PackageAlertTone.info,
       'Дополните карточку',
-      'Фото, место и срок помогут быстрее найти упаковку и вовремя '
-          'заметить просрочку',
+      'Место и срок помогут найти упаковку и не пропустить просрочку',
       PackageAlertAction.complete,
     );
   }
@@ -155,8 +142,7 @@ PackageAlert? packageAlert(
     return const PackageAlert(
       PackageAlertTone.info,
       'Нужен срок после вскрытия',
-      'Укажите его из инструкции — без него не поймём, можно ли '
-          'пользоваться открытым флаконом',
+      'Он есть в инструкции: «после вскрытия хранить…»',
       PackageAlertAction.setAfterOpening,
     );
   }
@@ -164,8 +150,7 @@ PackageAlert? packageAlert(
     return const PackageAlert(
       PackageAlertTone.info,
       'Срок не указан',
-      'Найдите на упаковке «Годен до» или «EXP» — иначе не сможем '
-          'предупредить о просрочке',
+      'Ищите на упаковке «Годен до» или «Срок\u00a0годности»',
       PackageAlertAction.setExpiry,
     );
   }
@@ -188,41 +173,19 @@ PackageAlert? packageAlert(
       'Используйте эту упаковку первой',
     );
   }
-  if (course != null) {
-    final days = course.daysLeft;
-    return PackageAlert(
-      days == null ? PackageAlertTone.info : PackageAlertTone.warning,
-      days == null
-          ? 'В курсе «${course.course.name}»'
-          : days <= 0
-          ? 'В курсе «${course.course.name}» · не хватит на сегодня'
-          : 'В курсе «${course.course.name}» · хватит на ${_days(days)}',
-      [
-        if (course.dose.isNotEmpty) '${course.dose}.',
-        if (course.deducts)
-          'Остаток уменьшается, когда вы отмечаете «Принял»',
-      ].join(' '),
-      PackageAlertAction.openCourse,
-      course.course.id,
-    );
-  }
   final kind = stockKindOf(package);
-  if (kind == StockKind.count &&
-      package.quantity <= lowStockThreshold) {
+  if (kind == StockKind.count && package.quantity <= lowStockThreshold) {
     return PackageAlert(
       PackageAlertTone.warning,
       'Осталось ${quantityLabel(package.quantity, package.unit)}',
-      'Проверьте, хватит ли до конца лечения',
-      PackageAlertAction.kitState,
+      'Пора купить новую упаковку',
     );
   }
-  if (kind == StockKind.level &&
-      package.stockLevel == StockLevel.almostEmpty) {
-    return const PackageAlert(
+  if (kind == StockKind.level && package.stockLevel == StockLevel.almostEmpty) {
+    return PackageAlert(
       PackageAlertTone.warning,
       'Почти закончилось',
-      'Проверьте, хватит ли до конца лечения',
-      PackageAlertAction.kitState,
+      'Пора купить новый ${containerFor(package.form)}',
     );
   }
   if (needsFridge(package)) {
@@ -419,9 +382,11 @@ OpenedSummary? openedSummary(
 
 /// «Сегодня», «10 дней назад», «2 месяца назад», «1 год назад».
 String timeAgo(DateTime date, DateTime today) {
-  final days = DateTime(today.year, today.month, today.day)
-      .difference(DateTime(date.year, date.month, date.day))
-      .inDays;
+  final days = DateTime(
+    today.year,
+    today.month,
+    today.day,
+  ).difference(DateTime(date.year, date.month, date.day)).inDays;
   if (days <= 0) return 'Сегодня';
   if (days <= 30) return '${_days(days)} назад';
   var months = (today.year - date.year) * 12 + today.month - date.month;
@@ -446,11 +411,13 @@ bool intakeDeductsStock(MedicationReminder reminder, Medicine package) {
       (a.startsWith('флакон') && b.startsWith('флакон'));
 }
 
-/// The package in a running treatment course (879:14534).
+/// The package in a running treatment course: the «Лечение» row of the
+/// card (1720:26244).
 class PackageCourse {
   const PackageCourse({
     required this.course,
     required this.dose,
+    required this.schedule,
     required this.deducts,
     this.daysLeft,
   });
@@ -460,11 +427,31 @@ class PackageCourse {
   /// «По 1 таблетке 3 раза в день».
   final String dose;
 
+  /// «3 раза в день».
+  final String schedule;
+
+  /// «В курсе «Простуда»».
+  String get title => 'В курсе «${course.name}»';
+
+  /// «3 раза в день · запаса хватит на 6 дней».
+  String get subtitle {
+    final days = daysLeft;
+    final supply = !deducts
+        ? null
+        : days == null
+        ? 'запаса хватит до конца курса'
+        : days <= 0
+        ? 'запаса не хватит на сегодня'
+        : 'запаса хватит на ${_days(days)}';
+    return [if (schedule.isNotEmpty) schedule, ?supply].join(' · ');
+  }
+
   /// Intakes take from this package's remainder.
   final bool deducts;
 
-  /// Days the remainder lasts when it runs out before the course ends;
-  /// null when it lasts to the end or is not counted.
+  /// Days the supply lasts when it runs out before the course ends; null
+  /// when it lasts to the end or is not counted. The supply is every
+  /// counted package of this medicine in the kit («Дом»: 14 + 4).
   final int? daysLeft;
 }
 
@@ -483,12 +470,19 @@ PackageCourse? packageCourse(AppState state, Medicine package, DateTime now) {
     final deducts =
         stockKindOf(package) == StockKind.count &&
         reminders.every((r) => intakeDeductsStock(r, package));
+    final supply = [
+      for (final item in state.medicinesIn(package.pharmacyId))
+        if (item.groupKey == package.groupKey &&
+            stockKindOf(item) == StockKind.count)
+          item.quantity,
+    ].fold<int>(0, (sum, quantity) => sum + quantity);
     return PackageCourse(
       course: course,
       dose: courseDose(reminders),
+      schedule: courseSchedule(reminders),
       deducts: deducts,
       daysLeft: deducts
-          ? _supplyDays(state, course, reminders, package.quantity, today)
+          ? _supplyDays(state, course, reminders, supply, today)
           : null,
     );
   }
@@ -533,15 +527,19 @@ int? _supplyDays(
   return null;
 }
 
-/// «По 1 таблетке 3 раза в день».
-String courseDose(List<MedicationReminder> reminders) {
+/// «3 раза в день», «По схеме курса».
+String courseSchedule(List<MedicationReminder> reminders) {
+  final schedule = _schedule(reminders);
+  return schedule.isEmpty
+      ? ''
+      : '${schedule[0].toUpperCase()}${schedule.substring(1)}';
+}
+
+String _schedule(List<MedicationReminder> reminders) {
   if (reminders.isEmpty) return '';
   final first = reminders.first;
-  final same = reminders.every(
-    (r) => r.amount == first.amount && r.unit == first.unit,
-  );
   final times = russianCount(reminders.length, 'раз', 'раза', 'раз');
-  final schedule = switch (first.frequency) {
+  return switch (first.frequency) {
     _ when reminders.any((r) => r.frequency != first.frequency) =>
       'по схеме курса',
     IntakeFrequency.daily => '$times в день',
@@ -549,11 +547,23 @@ String courseDose(List<MedicationReminder> reminders) {
     IntakeFrequency.weekdays => '$times в день по дням недели',
     IntakeFrequency.cycles => '$times в день циклами',
   };
-  if (!same || first.amount <= 0) {
-    return '${schedule[0].toUpperCase()}${schedule.substring(1)}';
-  }
-  return 'По ${_doseAmount(first.amount, first.unit)} $schedule';
 }
+
+/// «По 1 таблетке 3 раза в день».
+String courseDose(List<MedicationReminder> reminders) {
+  if (reminders.isEmpty) return '';
+  final first = reminders.first;
+  final same = reminders.every(
+    (r) => r.amount == first.amount && r.unit == first.unit,
+  );
+  if (!same || first.amount <= 0) return courseSchedule(reminders);
+  return 'По ${_doseAmount(first.amount, first.unit)} ${_schedule(reminders)}';
+}
+
+/// Text of a banner offering «Убрать из аптечки» in a «Только просмотр»
+/// kit (1718:26200): only the owner can remove it.
+String viewOnlyRemoveText(String owner) =>
+    'Убрать его может $owner — у вас только просмотр';
 
 /// «1 таблетке», «2 таблетки», «5 капель» — after «по».
 String _doseAmount(int amount, String unit) {
@@ -647,7 +657,8 @@ List<(String, String)> packageSpecs(Medicine package) {
   return [
     if (form != null) ('Форма выпуска', readableDrugText(form)),
     if (dose != null) ('Дозировка', dose),
-    if (ingredient != null) ('Действующее вещество', readableDrugText(ingredient)),
+    if (ingredient != null)
+      ('Действующее вещество', readableDrugText(ingredient)),
     if (contents != null) ('В упаковке', readableDrugText(contents)),
     if (storage != null) ('Условия хранения', storage),
     if (gtin != null) ('Штрихкод', formatBarcode(gtin)),
@@ -704,6 +715,18 @@ String monthYear(DateTime date) =>
 
 /// «мая» — the month in «до мая 2027».
 String monthGenitive(DateTime date) => shortDate(date).split(' ').last;
+
+/// Months of «Дата вскрытия» (1717:25211): the last 12, the current one
+/// last — no future dates.
+List<DateTime> openingMonths(DateTime today) => [
+  for (var i = 11; i >= 0; i--) DateTime(today.year, today.month - i),
+];
+
+/// Days of [month] in «Дата вскрытия»: up to today in the current month.
+int openingDays(DateTime month, DateTime today) =>
+    month.year == today.year && month.month == today.month
+    ? today.day
+    : DateTime(month.year, month.month + 1, 0).day;
 
 String _dayMonth(DateTime date, DateTime now) =>
     date.year == now.year ? shortDate(date) : compactDate(date);

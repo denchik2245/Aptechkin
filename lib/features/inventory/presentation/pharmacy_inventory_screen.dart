@@ -1,9 +1,9 @@
 import 'package:aptechka/app/routes.dart';
 import 'package:aptechka/core/design/design.dart';
 import 'package:aptechka/core/ui/app_button.dart';
-import 'package:aptechka/core/ui/app_chip.dart';
 import 'package:aptechka/core/ui/app_toast.dart';
 import 'package:aptechka/core/ui/empty_state_card.dart';
+import 'package:aptechka/core/ui/filter_chip.dart';
 import 'package:aptechka/core/ui/status_banner.dart';
 import 'package:aptechka/core/ui/swipe_reveal.dart';
 import 'package:aptechka/core/utils/drug_text.dart';
@@ -46,7 +46,9 @@ class _PharmacyInventoryScreenState
   String? _swiped;
 
   /// Status chips, so the selected one scrolls into view (833:7860).
-  final _chipKeys = {for (final filter in InventoryFilter.values) filter: GlobalKey()};
+  final _chipKeys = {
+    for (final filter in InventoryFilter.values) filter: GlobalKey(),
+  };
 
   AppController get _controller => ref.read(appControllerProvider.notifier);
 
@@ -70,11 +72,14 @@ class _PharmacyInventoryScreenState
       for (final package in packages) package.id,
     ]);
     if (!mounted) return;
-    final kit = state.kitById(packages.first.pharmacyId)?.name ?? '';
+    // «Фильтр / Просроченные убраны» (1503:22455).
+    final names = packages.map((item) => item.name).toSet();
     showAppToast(
       context,
-      'Убрали из «$kit»: '
-      '${russianCount(packages.length, 'упаковку', 'упаковки', 'упаковок')}',
+      names.length == 1
+          ? '${names.single} убран из аптечки'
+          : '${russianCount(names.length, 'лекарство', 'лекарства', 'лекарств')} '
+                'убраны из аптечки',
       actionLabel: 'Отменить',
       onAction: () => _controller.restoreSnapshot(snapshot),
     );
@@ -132,6 +137,9 @@ class _PharmacyInventoryScreenState
       case KitMenuAction.delete:
         final deleted = await deleteKitFlow(context, _controller, state, kit);
         if (deleted && mounted) context.go(AppRoutes.kits);
+      case KitMenuAction.leave:
+        final left = await leaveKitFlow(context, _controller, kit);
+        if (left && mounted) context.go(AppRoutes.kits);
     }
   }
 
@@ -332,15 +340,16 @@ class _PharmacyInventoryScreenState
       ),
     );
 
+    // A chosen place is a white chip with its name and a cross (833:8685).
     final placeLabel = switch (_place) {
       null => 'Место: все',
       '' => 'Место не указано',
-      // «Место: холодильник» (833:8685).
-      final place => 'Место: ${place[0].toLowerCase()}${place.substring(1)}',
+      final place => place,
     };
     final palette = context.palette;
+    // The hint opens every filter: 20 below the chips, as in the list.
     Widget hint(String text) => Padding(
-      padding: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.only(top: 20),
       child: Text(
         text,
         style: AppTypography.bodySmall.copyWith(color: palette.textSecondary),
@@ -368,6 +377,7 @@ class _PharmacyInventoryScreenState
                   text:
                       '${KitStatusLine.text(summary)}. '
                       '${checkedAgoLabel(kit.checkedAt, now)}',
+                  showArrow: true,
                 ),
               ),
             SingleChildScrollView(
@@ -376,38 +386,57 @@ class _PharmacyInventoryScreenState
               child: Row(
                 children: [
                   for (final chip in [
-                    AppChip(
-                      icon: 'filter-place',
-                      whiteWhenSelected: true,
+                    AppFilterChip(
+                      icon: 'pin-16-brand',
                       label: placeLabel,
-                      selected: _place != null,
+                      selected: false,
                       onTap: () => _choosePlace(state, kit.id),
+                      onClear: _place == null
+                          ? null
+                          : () => setState(() => _place = null),
                     ),
-                    AppChip(
+                    AppFilterChip(
                       key: _chipKeys[InventoryFilter.all],
-                      label: 'Все · ${count(InventoryFilter.all)}',
+                      label: 'Все',
+                      count: '${count(InventoryFilter.all)}',
                       selected: _filter == InventoryFilter.all,
                       onTap: () => _setFilter(InventoryFilter.all),
                     ),
-                    for (final (filter, icon, label) in const [
-                      (InventoryFilter.expired, 'filter-expired', 'Срок истёк'),
-                      (InventoryFilter.soon, 'filter-soon', 'Скоро истекает'),
+                    for (final (filter, tone, label) in const [
+                      (
+                        InventoryFilter.expired,
+                        FilterChipTone.fail,
+                        'Срок истёк',
+                      ),
+                      (
+                        InventoryFilter.soon,
+                        FilterChipTone.warning,
+                        'Скоро истекает',
+                      ),
                       (
                         InventoryFilter.noDate,
-                        'filter-unknown',
+                        FilterChipTone.neutral,
                         'Срок не указан',
                       ),
-                      (InventoryFilter.empty, 'filter-out', 'Нет в наличии'),
-                    ])
-                      AppChip(
-                        key: _chipKeys[filter],
-                        icon: icon,
-                        label: '$label · ${count(filter)}',
-                        selected: _filter == filter,
-                        onTap: () => _setFilter(
-                          _filter == filter ? InventoryFilter.all : filter,
-                        ),
+                      (
+                        InventoryFilter.empty,
+                        FilterChipTone.neutral,
+                        'Нет в наличии',
                       ),
+                    ])
+                      // A chip with nothing in it is hidden, unless it is
+                      // the chosen one (825:4879).
+                      if (count(filter) > 0 || _filter == filter)
+                        AppFilterChip(
+                          key: _chipKeys[filter],
+                          tone: tone,
+                          label: label,
+                          count: '${count(filter)}',
+                          selected: _filter == filter,
+                          onTap: () => _setFilter(
+                            _filter == filter ? InventoryFilter.all : filter,
+                          ),
+                        ),
                   ]) ...[chip, const SizedBox(width: 8)],
                 ],
               ),
@@ -508,26 +537,23 @@ class _PharmacyInventoryScreenState
       };
       return [
         Padding(
-          padding: const EdgeInsets.only(top: 12 + 171),
+          padding: const EdgeInsets.only(top: 20 + 163),
           child: Center(
-            child: EmptyStateCard(image: image, imageZoom: zoom, title: title),
-          ),
-        ),
-        // With a place chosen too, one tap brings the whole kit back.
-        if (_place != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: Center(
-              child: AppTextButton(
-                label: 'Сбросить фильтры',
-                color: context.palette.brandPrimary,
-                onPressed: () => setState(() {
-                  _filter = InventoryFilter.all;
-                  _place = null;
-                }),
-              ),
+            // With a place chosen too, one tap brings the whole kit back
+            // (1503:22808).
+            child: EmptyStateCard(
+              image: image,
+              imageZoom: zoom,
+              title: title,
+              buttonLabel: _place == null ? null : 'Сбросить фильтры',
+              secondaryButton: true,
+              onPressed: () => setState(() {
+                _filter = InventoryFilter.all;
+                _place = null;
+              }),
             ),
           ),
+        ),
       ];
     }
     final canEdit = kit.canEdit;
@@ -560,7 +586,8 @@ class _PharmacyInventoryScreenState
           'на упаковке и добавьте её.',
         ),
         ...visible.map(card),
-        if (canEdit)
+        // With several packages the date is set from each card (833:8264).
+        if (canEdit && visible.length == 1)
           action(
             AppButton.secondary(
               label: 'Указать срок',
@@ -569,16 +596,16 @@ class _PharmacyInventoryScreenState
           ),
       ],
       InventoryFilter.empty || InventoryFilter.all => [
-        ...visible.map(card),
-        action(
-          AppButton.secondary(
-            label: 'Состояние аптечки',
-            onPressed: () => context.push(AppRoutes.kitState(kit.id)),
-          ),
-        ),
         hint(
           'Закончившиеся лекарства остаются в аптечке — так видно, чего не '
           'хватает. Убрать — свайпом влево.',
+        ),
+        ...visible.map(card),
+        action(
+          AppButton.secondary(
+            label: 'Что есть от…',
+            onPressed: () => context.push(AppRoutes.kitState(kit.id)),
+          ),
         ),
       ],
     };

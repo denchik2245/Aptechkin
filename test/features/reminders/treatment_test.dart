@@ -8,8 +8,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../support/demo_state.dart';
+
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() => SharedPreferences.setMockInitialValues(demoPreferences()));
   final start = DateTime(2026, 10, 26);
   MedicationReminder reminder({
     IntakeFrequency frequency = IntakeFrequency.daily,

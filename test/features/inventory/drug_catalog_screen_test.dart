@@ -15,6 +15,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package_form_helpers.dart';
 
+import '../../support/demo_state.dart';
+
 /// «Добавление · 4 · Поиск по названию» (890:15549).
 void main() {
   // Saving shows «… добавлен в «Дом» · Ещё одно» (894:18224).
@@ -28,11 +30,7 @@ void main() {
       .last;
   Future<void> tapKey(WidgetTester tester, String key) async {
     final target = find.byKey(ValueKey(key));
-    await tester.scrollUntilVisible(
-      target,
-      150,
-      scrollable: list,
-    );
+    await tester.scrollUntilVisible(target, 150, scrollable: list);
     await tester.pumpAndSettle();
     await tester.tap(target);
     await tester.pumpAndSettle();
@@ -43,7 +41,7 @@ void main() {
     DrugCatalogService catalog = const DemoDrugCatalogService(),
     Map<String, Object> preferences = const {},
   }) async {
-    SharedPreferences.setMockInitialValues(preferences);
+    SharedPreferences.setMockInitialValues(demoPreferences(preferences));
     final container = ProviderContainer(
       overrides: [drugCatalogServiceProvider.overrideWithValue(catalog)],
     );
@@ -129,18 +127,16 @@ void main() {
     expect(find.text('Найти по названию'), findsOneWidget);
     expect(find.text('Недавние'), findsOneWidget);
     expect(find.text('Смекта'), findsOneWidget);
-    expect(find.text('Часто добавляют'), findsOneWidget);
+    expect(find.text('Уже есть в аптечках'), findsOneWidget);
     expect(find.text('Ибупрофен'), findsOneWidget);
+    expect(find.text('У вас: таблетки, 200 мг'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('Нет в справочнике? Заполнить вручную'),
       150,
       scrollable: list,
     );
-    await tester.scrollUntilVisible(
-      find.text('Смекта'),
-      -150,
-      scrollable: list,
-    );
+    await tester.ensureVisible(find.text('Смекта'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Смекта'));
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(input).controller!.text, 'Смекта');
@@ -157,9 +153,10 @@ void main() {
     expect(find.text('По названию'), findsOneWidget);
     expect(find.text('Содержат ибупрофен'), findsOneWidget);
     await tapKey(tester, 'catalog-group-ибупрофен');
-    expect(find.text('Выберите, что у вас на упаковке'), findsOneWidget);
-    expect(find.text('Ибупрофен, 200 мг'), findsOneWidget);
-    expect(find.text('Ибупрофен, 400 мг'), findsOneWidget);
+    // One form: the steps start with the dose (893:17423).
+    expect(find.text('Дозировка'), findsOneWidget);
+    expect(find.text('200 мг'), findsOneWidget);
+    expect(find.text('400 мг'), findsOneWidget);
     appRouter.pop();
     await tester.pumpAndSettle();
     expect(await RecentSearches.drugs.load(), ['Ибупрофен']);
@@ -197,8 +194,8 @@ void main() {
           .length;
       await tester.enterText(input, 'Л');
       await tester.pumpAndSettle();
+      // A single package goes straight to the form.
       await tapKey(tester, 'catalog-group-лоратадин');
-      await tapKey(tester, 'catalog-entry-demo-loratadine-10-tablets');
       final form = PackageFormDriver(tester);
       await form.expectShown(find.text('Лоратадин, 10 мг'));
       await form.expiryLater();
@@ -222,6 +219,9 @@ void main() {
     await tester.enterText(input, 'кардиомагнил форте');
     await tester.pumpAndSettle();
     expect(find.text('Не нашли в справочнике'), findsOneWidget);
+    expect(find.textContaining('БАДов в нём нет'), findsOneWidget);
+    await tester.ensureVisible(find.text('Заполнить вручную'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Заполнить вручную'));
     await tester.pumpAndSettle();
     expect(find.text('Новая упаковка'), findsOneWidget);

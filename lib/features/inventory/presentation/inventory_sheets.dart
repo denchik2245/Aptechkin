@@ -3,6 +3,7 @@ import 'package:aptechka/core/ui/action_group.dart';
 import 'package:aptechka/core/ui/app_button.dart';
 import 'package:aptechka/core/ui/app_field.dart';
 import 'package:aptechka/core/ui/app_sheet.dart';
+import 'package:aptechka/core/ui/expiry_summary.dart';
 import 'package:aptechka/core/ui/form_section.dart';
 import 'package:aptechka/core/ui/radio_card.dart';
 import 'package:aptechka/core/utils/drug_text.dart';
@@ -25,24 +26,14 @@ class KitStatusLine extends StatelessWidget {
   const KitStatusLine({required this.summary, super.key});
   final KitSummary summary;
 
+  /// The expiry summary used everywhere (Figma 2026-11-23): «1 истёк ·
+  /// 2 скоро», «3 скоро», «В норме».
   static String text(KitSummary summary) {
-    String plural(int n, String one, String few, String many) {
-      final mod10 = n % 10;
-      final mod100 = n % 100;
-      if (mod10 == 1 && mod100 != 11) return one;
-      if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
-        return few;
-      }
-      return many;
-    }
-
     final parts = [
-      if (summary.expired > 0)
-        '${summary.expired} ${plural(summary.expired, 'срок истёк', 'срока истекли', 'сроков истекли')}',
-      if (summary.soon > 0)
-        '${summary.soon} скоро ${plural(summary.soon, 'истечёт', 'истекут', 'истекут')}',
+      if (summary.expired > 0) ExpirySummary.expiredLabel(summary.expired),
+      if (summary.soon > 0) '${summary.soon} скоро',
     ];
-    return parts.isEmpty ? 'Всё в норме' : parts.join(' · ');
+    return parts.isEmpty ? 'В норме' : parts.join(' · ');
   }
 
   @override
@@ -125,7 +116,8 @@ Future<KitSwitcherResult?> showKitSwitcher(
             ActionRow(
               title: 'Все аптечки',
               subtitle: 'Список, порядок и управление',
-              onTap: () => Navigator.pop(sheetContext, const AllKitsRequested()),
+              onTap: () =>
+                  Navigator.pop(sheetContext, const AllKitsRequested()),
             ),
           ],
         ),
@@ -134,11 +126,10 @@ Future<KitSwitcherResult?> showKitSwitcher(
   );
 }
 
-enum KitMenuAction { state, places, rename, delete }
+enum KitMenuAction { state, places, rename, delete, leave }
 
-/// «Аптечка / Меню» (827:6006). Rows for features that are not built yet
-/// («Проверить аптечку», «Общий доступ») are added together with their
-/// screens.
+/// «Аптечка / Меню» (827:6006), someone else's kit (1407:20776) and a
+/// view-only one (1407:20881).
 Future<KitMenuAction?> showKitMenu(
   BuildContext context, {
   required AppState state,
@@ -150,6 +141,7 @@ Future<KitMenuAction?> showKitMenu(
     kit.id,
     DateTime.now(),
     warningDays: state.settings.expiryWarningDays,
+    lowStockThreshold: state.settings.lowStockThreshold,
   );
   return showAppSheet<KitMenuAction>(
     context: context,
@@ -160,36 +152,44 @@ Future<KitMenuAction?> showKitMenu(
         ActionGroup(
           children: [
             ActionRow(
-              title: 'Состояние аптечки',
+              title: 'Что есть от…',
               subtitle: kitStateSummary(categories),
               onTap: () => Navigator.pop(sheetContext, KitMenuAction.state),
             ),
-            ActionRow(
-              title: 'Места хранения',
-              subtitle: places == 0
-                  ? 'Пока нет мест'
-                  : russianCount(places, 'место', 'места', 'мест'),
-              onTap: () => Navigator.pop(sheetContext, KitMenuAction.places),
-            ),
             if (kit.canEdit)
               ActionRow(
-                title: 'Переименовать',
+                title: 'Места хранения',
+                subtitle: places == 0
+                    ? 'Пока нет мест'
+                    : russianCount(places, 'место', 'места', 'мест'),
+                onTap: () => Navigator.pop(sheetContext, KitMenuAction.places),
+              ),
+            if (kit.isOwn)
+              ActionRow(
+                title: 'Изменить',
+                subtitle: 'Название и иконка',
                 onTap: () => Navigator.pop(sheetContext, KitMenuAction.rename),
               ),
           ],
         ),
-        if (kit.isOwn) ...[
-          const SizedBox(height: 12),
-          ActionGroup(
-            children: [
-              ActionRow(
-                title: 'Удалить аптечку',
-                destructive: true,
-                onTap: () => Navigator.pop(sheetContext, KitMenuAction.delete),
-              ),
-            ],
-          ),
-        ],
+        const SizedBox(height: 12),
+        ActionGroup(
+          children: [
+            kit.isOwn
+                ? ActionRow(
+                    title: 'Удалить аптечку',
+                    destructive: true,
+                    onTap: () =>
+                        Navigator.pop(sheetContext, KitMenuAction.delete),
+                  )
+                : ActionRow(
+                    title: 'Выйти из аптечки',
+                    destructive: true,
+                    onTap: () =>
+                        Navigator.pop(sheetContext, KitMenuAction.leave),
+                  ),
+          ],
+        ),
       ],
     ),
   );
@@ -250,7 +250,8 @@ Future<PlacePick?> showPlacePicker(
                 ActionRow(
                   title: 'Управлять местами',
                   subtitle: 'Добавить, переименовать, удалить',
-                  onTap: () => Navigator.pop(sheetContext, const ManagePlaces()),
+                  onTap: () =>
+                      Navigator.pop(sheetContext, const ManagePlaces()),
                 ),
               ],
             ),
@@ -261,29 +262,18 @@ Future<PlacePick?> showPlacePicker(
   );
 }
 
-/// «Список лекарств / Изменить остаток» (830:5954). Returns the new amount.
-/// From the package card [fromCard] gives «Сколько осталось?» with the
-/// name and place above and «Было 14 · в упаковке было 20» (880:14866).
-Future<int?> showStockSheet(
-  BuildContext context,
-  Medicine package, {
-  bool fromCard = false,
-}) {
-  return showAppSheet<int>(
-    context: context,
-    title: fromCard
-        ? 'Сколько осталось?'
-        : package.dosage.trim().isEmpty
-        ? readableDrugName(package.name)
-        : '${readableDrugName(package.name)}, ${package.dosage.trim()}',
-    builder: (_) => _StockEditor(package: package, fromCard: fromCard),
-  );
-}
+/// «Сколько осталось?» (880:14866, 830:5954): one sheet for the list and
+/// the card. «+ · value · −», «−» is the main button on the right.
+Future<int?> showStockSheet(BuildContext context, Medicine package) =>
+    showAppSheet<int>(
+      context: context,
+      title: 'Сколько осталось?',
+      builder: (_) => _StockEditor(package: package),
+    );
 
 class _StockEditor extends StatefulWidget {
-  const _StockEditor({required this.package, this.fromCard = false});
+  const _StockEditor({required this.package});
   final Medicine package;
-  final bool fromCard;
 
   @override
   State<_StockEditor> createState() => _StockEditorState();
@@ -297,53 +287,53 @@ class _StockEditorState extends State<_StockEditor> {
     final palette = context.palette;
     final package = widget.package;
     final place = package.location.trim();
-    final status = packageStatusLine(package, DateTime.now()).text;
     final unit = amountLabel(package.copyWith(quantity: _value))
         .replaceFirst(RegExp(r'^\d+\s*'), '');
-    Widget step(String icon, String label, int delta) {
-      // 880:14866: «+» is the primary button in the card's sheet.
-      final primary = widget.fromCard && delta > 0;
-      return Semantics(
-        button: true,
-        label: label,
-        excludeSemantics: true,
-        child: Material(
-          color: primary ? palette.brandPrimary : palette.buttonSecondary,
-          shape: const CircleBorder(),
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: _value + delta < 0
-                ? null
-                : () => setState(() => _value += delta),
-            child: SizedBox.square(
-              dimension: 56,
-              child: Center(
-                child: DesignIcon(
-                  icon,
-                  size: 24,
-                  color: primary ? palette.textOnAccent : palette.textPrimary,
+    Widget step(String icon, String label, int delta, {bool primary = false}) =>
+        Semantics(
+          button: true,
+          label: label,
+          excludeSemantics: true,
+          child: Opacity(
+            opacity: _value + delta < 0 ? 0.4 : 1,
+            child: Material(
+              color: primary ? palette.brandPrimary : palette.buttonSecondary,
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: _value + delta < 0
+                    ? null
+                    : () => setState(() => _value += delta),
+                child: SizedBox.square(
+                  dimension: 56,
+                  child: Center(
+                    child: DesignIcon(
+                      icon,
+                      size: 24,
+                      color: primary
+                          ? palette.textOnAccent
+                          : palette.textPrimary,
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      );
-    }
+        );
+
     final secondary = AppTypography.bodySmall.copyWith(
       color: palette.textSecondary,
     );
+    final pieces = packagePieces(package);
+    final updated = stockCaption(package, DateTime.now());
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          widget.fromCard
-              ? [
-                  readableDrugName(package.name),
-                  if (place.isNotEmpty)
-                    place[0].toLowerCase() + place.substring(1),
-                ].join(' · ')
-              : '${place.isEmpty ? 'Место не указано' : 'Место: $place'} · '
-                    '${status[0].toLowerCase()}${status.substring(1)}',
+          [
+            packageTitle(package),
+            if (place.isNotEmpty) place[0].toLowerCase() + place.substring(1),
+          ].join(' · '),
           style: secondary,
         ),
         const SizedBox(height: 8),
@@ -356,7 +346,7 @@ class _StockEditorState extends State<_StockEditor> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              step('stepper-minus', 'Меньше', -1),
+              step('stepper-plus', 'Больше', 1),
               Column(
                 children: [
                   Text(
@@ -368,19 +358,16 @@ class _StockEditorState extends State<_StockEditor> {
                   Text(unit, style: secondary),
                 ],
               ),
-              step('stepper-plus', 'Больше', 1),
+              step('stepper-minus', 'Меньше', -1, primary: true),
             ],
           ),
         ),
         const SizedBox(height: 8),
         Text(
           [
-            _value == package.quantity
-                ? 'Сейчас ${package.quantity}'
-                : 'Было ${package.quantity}',
-            if (widget.fromCard)
-              if (packagePieces(package) case final pieces?)
-                'в упаковке было $pieces',
+            '${_value == package.quantity ? 'Сейчас' : 'Было'} '
+                '${package.quantity}${pieces == null ? '' : ' из $pieces'}',
+            if (updated.isNotEmpty) updated,
           ].join(' · '),
           textAlign: TextAlign.center,
           style: secondary,
@@ -399,22 +386,21 @@ class _StockEditorState extends State<_StockEditor> {
 
 typedef PackageDestination = ({String kitId, String place});
 
-/// «Список лекарств / Перенести» (830:5999); from the package card
-/// [fromCard] gives «Перенести упаковку» / «Куда переложили?» (880:15157).
+/// «Перенести Ибупрофен» · «Куда переложили упаковку?» (830:5999,
+/// 880:15157): one sheet for the list and the card.
 Future<PackageDestination?> showMoveSheet(
   BuildContext context, {
   required AppState state,
   required Medicine package,
-  bool fromCard = false,
+  String? toKitId,
 }) => showAppSheet<PackageDestination>(
   context: context,
-  title: fromCard
-      ? 'Перенести упаковку'
-      : 'Перенести ${readableDrugName(package.name)}',
+  title: 'Перенести ${readableDrugName(package.name)}',
   builder: (_) => _MoveEditor(
     state: state,
     package: package,
-    question: fromCard ? 'Куда переложили?' : 'Куда переложили упаковку?',
+    toKitId: toKitId,
+    question: 'Куда переложили упаковку?',
   ),
 );
 
@@ -423,18 +409,24 @@ class _MoveEditor extends StatefulWidget {
     required this.state,
     required this.package,
     required this.question,
+    this.toKitId,
   });
   final AppState state;
   final Medicine package;
   final String question;
+
+  /// Kit chosen up front: «Перенести в «Дом»» of «Что есть от…».
+  final String? toKitId;
 
   @override
   State<_MoveEditor> createState() => _MoveEditorState();
 }
 
 class _MoveEditorState extends State<_MoveEditor> {
-  late String _kit = widget.package.pharmacyId;
-  late String _place = widget.package.location.trim();
+  late String _kit = widget.toKitId ?? widget.package.pharmacyId;
+  late String _place = _kit == widget.package.pharmacyId
+      ? widget.package.location.trim()
+      : widget.state.placesOf(_kit).firstOrNull ?? '';
 
   void _select(String kitId) => setState(() {
     if (_kit == kitId) return;

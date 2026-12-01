@@ -23,7 +23,9 @@ Future<T?> showAppSheet<T>({
     backgroundColor: palette.background,
     barrierColor: palette.scrim,
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.sheet)),
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(AppRadius.sheet),
+      ),
     ),
     clipBehavior: Clip.antiAlias,
     builder: (sheetContext) => AppSheet(
@@ -48,8 +50,8 @@ class AppSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
-    final bottom = math.max(34.0, media.viewPadding.bottom) +
-        media.viewInsets.bottom;
+    final bottom =
+        math.max(34.0, media.viewPadding.bottom) + media.viewInsets.bottom;
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: media.size.height * 0.92),
       child: SingleChildScrollView(
@@ -151,7 +153,9 @@ class SheetHeader extends StatelessWidget {
                   header: true,
                   child: Text(
                     title,
-                    style: AppTypography.h2.copyWith(color: palette.textPrimary),
+                    style: AppTypography.h2.copyWith(
+                      color: palette.textPrimary,
+                    ),
                   ),
                 ),
               ),

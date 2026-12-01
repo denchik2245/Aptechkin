@@ -94,11 +94,18 @@ class _Foot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final checkedLabel = checkedAgoLabel(kit.checkedAt, now);
+    final empty = summary.total == 0;
+    // Figma 1398:18424: an empty kit says when it was created, without the
+    // count of medicines.
+    final created = kit.createdAt;
+    final checkedLabel = empty && created != null
+        ? createdAgoLabel(created, now)
+        : checkedAgoLabel(kit.checkedAt, now);
     final expiry = ExpirySummary(
       expired: summary.expired,
       soon: summary.soon,
-      okLabel: summary.total == 0 ? 'Нет лекарств' : 'В норме',
+      empty: empty,
+      okLabel: empty ? 'Нет лекарств' : 'В норме',
     );
     Widget count(CrossAxisAlignment align) => Column(
       crossAxisAlignment: align,
@@ -112,11 +119,15 @@ class _Foot extends StatelessWidget {
             color: palette.textSecondary,
           ),
         ),
-        const SizedBox(height: 3),
-        Text(
-          russianCount(summary.total, 'лекарство', 'лекарства', 'лекарств'),
-          style: AppTypography.bodyMedium.copyWith(color: palette.textPrimary),
-        ),
+        if (!empty) ...[
+          const SizedBox(height: 3),
+          Text(
+            russianCount(summary.total, 'лекарство', 'лекарства', 'лекарств'),
+            style: AppTypography.bodyMedium.copyWith(
+              color: palette.textPrimary,
+            ),
+          ),
+        ],
       ],
     );
     return LayoutBuilder(
@@ -153,4 +164,3 @@ class _Foot extends StatelessWidget {
     );
   }
 }
-

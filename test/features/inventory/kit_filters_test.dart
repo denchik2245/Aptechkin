@@ -13,6 +13,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:aptechka/core/ui/filter_chip.dart';
+
+import '../../support/demo_state.dart';
 
 /// «Аптечка · 3 · Фильтры» (825:4879).
 void main() {
@@ -49,11 +52,10 @@ void main() {
       expect(match(undated, InventoryFilter.noDate), isTrue);
       expect(match(usedUp, InventoryFilter.empty), isTrue);
       expect(match(usedUp, InventoryFilter.expired), isFalse);
-      expect(
-        [for (final item in [expired, soon, undated, usedUp])
-          match(item, InventoryFilter.all)],
-        everyElement(isTrue),
-      );
+      expect([
+        for (final item in [expired, soon, undated, usedUp])
+          match(item, InventoryFilter.all),
+      ], everyElement(isTrue));
     });
 
     test('removePackages drops reminders, history and shopping marks', () {
@@ -85,7 +87,7 @@ void main() {
     tearDown(hideAppToast);
 
     Future<ProviderContainer> pumpKit(WidgetTester tester) async {
-      SharedPreferences.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues(demoPreferences());
       final container = ProviderContainer();
       addTearDown(container.dispose);
       await container.read(appControllerProvider.future);
@@ -103,7 +105,7 @@ void main() {
     }
 
     Future<void> chip(WidgetTester tester, String label) async {
-      final target = find.textContaining('$label ·');
+      final target = find.widgetWithText(AppFilterChip, label);
       await tester.ensureVisible(target);
       await tester.pumpAndSettle();
       await tester.tap(target);
@@ -127,7 +129,7 @@ void main() {
       expect(find.byType(PackageCard), findsNWidgets(2));
       await tester.tap(find.text('Убрать все просроченные'));
       await tester.pumpAndSettle();
-      expect(find.text('Убрали из «Дом»: 2 упаковки'), findsOneWidget);
+      expect(find.text('2 лекарства убраны из аптечки'), findsOneWidget);
       expect(find.text('Просроченных лекарств нет'), findsOneWidget);
       final left = container
           .read(appControllerProvider)
@@ -163,8 +165,11 @@ void main() {
       await tester.pumpAndSettle();
       await chip(tester, 'Нет в наличии');
       expect(find.byType(PackageCard), findsOneWidget);
-      expect(find.textContaining('Закончившиеся лекарства остаются'), findsOneWidget);
-      await tester.tap(find.text('Состояние аптечки'));
+      expect(
+        find.textContaining('Закончившиеся лекарства остаются'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Что есть от…'));
       await tester.pumpAndSettle();
       expect(find.byType(KitStateScreen), findsOneWidget);
       appRouter.pop();

@@ -9,6 +9,7 @@ class SwipeActionButton extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.destructive = false,
+    this.dangerIcon = false,
     this.width = 64,
     super.key,
   });
@@ -17,6 +18,10 @@ class SwipeActionButton extends StatelessWidget {
   final String label;
   final VoidCallback onTap;
   final bool destructive;
+
+  /// White circle with a red icon: «Убрать» under the package hero
+  /// (1720:26244); in a swipe it stays [destructive].
+  final bool dangerIcon;
 
   /// 64 in a swipe; `null` lets the caption take its natural width
   /// (actions under the package hero).
@@ -49,7 +54,11 @@ class SwipeActionButton extends StatelessWidget {
                 child: DesignIcon(
                   icon,
                   size: 24,
-                  color: destructive ? null : palette.textPrimary,
+                  color: destructive
+                      ? null
+                      : dangerIcon
+                      ? palette.fail
+                      : palette.textPrimary,
                 ),
               ),
               const SizedBox(height: 6),
@@ -99,9 +108,8 @@ class _SwipeRevealState extends State<SwipeReveal>
     value: widget.open ? 1 : 0,
   );
 
-  double get _extent => widget.actions.length * 64.0 +
-      (widget.actions.length - 1) * 4 +
-      12;
+  double get _extent =>
+      widget.actions.length * 64.0 + (widget.actions.length - 1) * 4 + 12;
 
   @override
   void didUpdateWidget(SwipeReveal oldWidget) {
@@ -127,7 +135,8 @@ class _SwipeRevealState extends State<SwipeReveal>
       },
       onHorizontalDragEnd: (details) {
         final velocity = details.primaryVelocity ?? 0;
-        final open = velocity < -300 || (velocity <= 300 && _controller.value > 0.5);
+        final open =
+            velocity < -300 || (velocity <= 300 && _controller.value > 0.5);
         open ? _controller.forward() : _controller.reverse();
         if (open != widget.open) widget.onOpenChanged(open);
       },

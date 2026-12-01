@@ -1,4 +1,5 @@
 import 'package:aptechka/app/routes.dart';
+import 'package:aptechka/core/design/design.dart';
 import 'package:aptechka/core/widgets/design_icon.dart';
 import 'package:aptechka/core/widgets/round_icon_button.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
@@ -219,13 +220,7 @@ class _NotificationCard extends StatelessWidget {
     decoration: BoxDecoration(
       color: Colors.white,
       borderRadius: BorderRadius.circular(24),
-      boxShadow: const [
-        BoxShadow(
-          color: Color(0x141C1A33),
-          blurRadius: 12,
-          offset: Offset(0, 8),
-        ),
-      ],
+      boxShadow: AppShadows.soft(context.palette),
     ),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,

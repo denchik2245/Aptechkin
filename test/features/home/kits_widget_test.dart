@@ -8,8 +8,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../support/demo_state.dart';
+
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() => SharedPreferences.setMockInitialValues(demoPreferences()));
   tearDown(() {
     hideAppToast();
     OnboardingStore.completed.value = null;
@@ -27,6 +29,8 @@ void main() {
   testWidgets('first launch shows onboarding and «Пропустить» opens «Дом»', (
     tester,
   ) async {
+    // A real first launch: nothing saved yet, so no demo data either.
+    SharedPreferences.setMockInitialValues({});
     await OnboardingStore.load();
     expect(OnboardingStore.completed.value, isFalse);
     await pumpApp(tester, AppRoutes.kits);
@@ -67,7 +71,10 @@ void main() {
 
     await tester.enterText(find.byType(TextField), 'Машина');
     await tester.pump();
-    expect(find.bySemanticsLabel(RegExp('Иконка аптечки: Машина')), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(RegExp('Иконка аптечки: Машина')),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Создать аптечку'));
     await tester.pumpAndSettle();
     expect(
@@ -91,7 +98,7 @@ void main() {
     await tester.tap(find.text('Удалить'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Удалить «Дом»?'), findsOneWidget);
+    expect(find.text('Удалить аптечку «Дом»?'), findsOneWidget);
     expect(find.text('Перенести и удалить аптечку'), findsOneWidget);
     await tester.tap(find.text('Перенести и удалить аптечку'));
     await tester.pumpAndSettle();

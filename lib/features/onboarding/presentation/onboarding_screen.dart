@@ -59,7 +59,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final bottomInset = math.max(34.0, MediaQuery.viewPaddingOf(context).bottom);
+    final bottomInset = math.max(
+      34.0,
+      MediaQuery.viewPaddingOf(context).bottom,
+    );
     return Scaffold(
       backgroundColor: palette.background,
       body: SafeArea(
@@ -139,7 +142,8 @@ class _KitsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => const _Page(
     title: 'Вся аптечка\nпод рукой',
-    text: 'Что есть дома, где лежит и сколько осталось — по всем аптечкам сразу',
+    text:
+        'Что есть дома, где лежит и сколько осталось — по всем аптечкам сразу',
     hero: OnboardingHero(
       children: [
         HeroItem(0, 0, HeroImage('kits', size: 344)),
@@ -171,8 +175,7 @@ class _ExpiryPage extends StatelessWidget {
     final palette = context.palette;
     return _Page(
       title: 'Сроки и вскрытие\nпод контролем',
-      text:
-          'Покажем, что скоро истечёт, а что пора выбросить — с учётом вскрытия',
+      text: 'Покажем, что скоро истечёт, а что пора выбросить — с учётом вскрытия',
       hero: OnboardingHero(
         children: [
           const HeroItem(0, -1, HeroImage('expiry', size: 334)),
@@ -183,7 +186,7 @@ class _ExpiryPage extends StatelessWidget {
               child: ExpirySummary(
                 expired: 2,
                 soon: 12,
-                expiredText: '2 просрочены',
+                expiredText: '2 истекли',
                 soonText: '12 скоро',
               ),
             ),
@@ -193,7 +196,7 @@ class _ExpiryPage extends StatelessWidget {
             -164.5,
             BadgeCard(
               badgeIcon: 'drops-20',
-              badgeColor: const Color(0x24FF9500),
+              badgeColor: palette.warning.withValues(alpha: 0.14),
               lines: [
                 Text(
                   'Називин, капли',
@@ -230,8 +233,7 @@ class _ScanPage extends StatelessWidget {
     final palette = context.palette;
     return _Page(
       title: 'Добавить лекарство за пару секунд',
-      text:
-          'Отсканируйте штрихкод или найдите по названию — останется проверить срок',
+      text: 'Отсканируйте штрихкод или найдите по названию — останется проверить срок',
       hero: OnboardingHero(
         children: [
           const HeroItem(0, -51, HeroImage('scan', size: 344)),
@@ -240,7 +242,7 @@ class _ScanPage extends StatelessWidget {
             100.5,
             BadgeCard(
               badgeIcon: 'check-mark-20',
-              badgeColor: const Color(0x1F00BC00),
+              badgeColor: palette.success.withValues(alpha: 0.12),
               lines: [
                 Text(
                   'Штрихкод распознан',

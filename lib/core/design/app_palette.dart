@@ -24,7 +24,11 @@ class AppPalette extends ThemeExtension<AppPalette> {
     required this.tabSelection,
     required this.tabActive,
     required this.toastLink,
-    required this.shadow,
+    required this.shadowSoft,
+    required this.shadowStrong,
+    required this.shadowLifted,
+    required this.shadowControl,
+    required this.shadowSegment,
     required this.scrim,
     required this.placeholder,
     required this.photoBackdrop,
@@ -86,8 +90,22 @@ class AppPalette extends ThemeExtension<AppPalette> {
   /// Action text inside a toast.
   final Color toastLink;
 
-  /// Card shadow, rgba(28, 26, 51, 0.08) in the light theme.
-  final Color shadow;
+  /// `shadow/soft` — push, kit chip, cards over the background
+  /// (effect style «shadow / soft»: y 8, blur 24).
+  final Color shadowSoft;
+
+  /// `shadow/strong` — toast («shadow / strong»: y 8, blur 24).
+  final Color shadowStrong;
+
+  /// `shadow/lifted` — a card or row being dragged («shadow / lifted»:
+  /// y 10, blur 28).
+  final Color shadowLifted;
+
+  /// `shadow/control` — knob of a switch («shadow / control»: y 2, blur 6).
+  final Color shadowControl;
+
+  /// `shadow/segment` — selected segment («shadow / segment»: y 2, blur 6).
+  final Color shadowSegment;
 
   /// Dim layer behind sheets and alerts.
   final Color scrim;
@@ -123,7 +141,11 @@ class AppPalette extends ThemeExtension<AppPalette> {
     tabSelection: Color(0xFFEDEDED),
     tabActive: Color(0xFF0088FF),
     toastLink: Color(0xFF6BB2FF),
-    shadow: Color(0x141C1A33),
+    shadowSoft: Color(0x141C1A32),
+    shadowStrong: Color(0x331C1A32),
+    shadowLifted: Color(0x2E1C1A32),
+    shadowControl: Color(0x1F000000),
+    shadowSegment: Color(0x14000000),
     scrim: Color(0x661C1A32),
     placeholder: Color(0xFFB2B0C8),
     photoBackdrop: Color(0xFF0D0D14),
@@ -149,7 +171,11 @@ class AppPalette extends ThemeExtension<AppPalette> {
     tabSelection: Color(0xFF393A49),
     tabActive: Color(0xFF4DA8FF),
     toastLink: Color(0xFF8CC4FF),
-    shadow: Color(0x40000000),
+    shadowSoft: Color(0x40000000),
+    shadowStrong: Color(0x66000000),
+    shadowLifted: Color(0x59000000),
+    shadowControl: Color(0x33000000),
+    shadowSegment: Color(0x29000000),
     scrim: Color(0x99000000),
     placeholder: Color(0xFF6E6C84),
     photoBackdrop: Color(0xFF0D0D14),
@@ -176,7 +202,11 @@ class AppPalette extends ThemeExtension<AppPalette> {
     tabSelection: tabSelection,
     tabActive: tabActive,
     toastLink: toastLink,
-    shadow: shadow,
+    shadowSoft: shadowSoft,
+    shadowStrong: shadowStrong,
+    shadowLifted: shadowLifted,
+    shadowControl: shadowControl,
+    shadowSegment: shadowSegment,
     scrim: scrim,
     placeholder: placeholder,
     photoBackdrop: photoBackdrop,
@@ -206,7 +236,11 @@ class AppPalette extends ThemeExtension<AppPalette> {
       tabSelection: mix(tabSelection, other.tabSelection),
       tabActive: mix(tabActive, other.tabActive),
       toastLink: mix(toastLink, other.toastLink),
-      shadow: mix(shadow, other.shadow),
+      shadowSoft: mix(shadowSoft, other.shadowSoft),
+      shadowStrong: mix(shadowStrong, other.shadowStrong),
+      shadowLifted: mix(shadowLifted, other.shadowLifted),
+      shadowControl: mix(shadowControl, other.shadowControl),
+      shadowSegment: mix(shadowSegment, other.shadowSegment),
       scrim: mix(scrim, other.scrim),
       placeholder: mix(placeholder, other.placeholder),
       photoBackdrop: mix(photoBackdrop, other.photoBackdrop),

@@ -1,4 +1,4 @@
-package ru.aptechka.aptechka
+package ru.aptechkin.app
 
 import io.flutter.embedding.android.FlutterActivity
 

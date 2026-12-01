@@ -7,22 +7,35 @@ import 'package:aptechka/features/inventory/data/drug_catalog_service.dart';
 import 'package:aptechka/features/inventory/domain/drug_catalog_group.dart';
 import 'package:aptechka/features/inventory/domain/drug_catalog_search.dart';
 import 'package:aptechka/features/inventory/domain/drug_catalog_variant.dart';
-import 'package:aptechka/features/inventory/presentation/widgets/catalog_item.dart';
+import 'package:aptechka/features/inventory/domain/kit_search.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-/// Figma «Поиск / Варианты препарата» (893:17423): the packages of one name,
-/// form chips «Все · 12», «Таблетки · 6» and «Выберите, что у вас на
-/// упаковке».
+/// Figma «Поиск / Варианты препарата» (893:17423, 1833:26928): «Форма» →
+/// «Дозировка» → «Сколько … в упаковке» chips and «Дальше». A step with one
+/// option is skipped; from «Уже есть в аптечках» the form and dose come
+/// preselected with «Выбрали как у вас в «Доме» — можно изменить».
 class DrugCatalogVariantsScreen extends ConsumerStatefulWidget {
   const DrugCatalogVariantsScreen({
     required this.groupKey,
     this.initialGroup,
+    this.initialForm,
+    this.initialDose,
+    this.fromKit,
+    this.boundCode,
     super.key,
   });
   final String groupKey;
   final DrugCatalogGroup? initialGroup;
+  final String? initialForm;
+  final String? initialDose;
+
+  /// Name of the kit the preselection came from.
+  final String? fromKit;
+
+  /// A scanned code unknown to the catalog, passed on to the form.
+  final String? boundCode;
 
   @override
   ConsumerState<DrugCatalogVariantsScreen> createState() =>
@@ -33,7 +46,9 @@ class _DrugCatalogVariantsScreenState
     extends ConsumerState<DrugCatalogVariantsScreen> {
   DrugCatalogGroup? _group;
   List<DrugCatalogVariant> _variants = const [];
-  String? _form;
+  late String? _form = widget.initialForm;
+  late String? _dose = widget.initialDose;
+  String? _size;
   bool _loading = false;
   bool _failed = false;
   bool _opening = false;
@@ -52,7 +67,16 @@ class _DrugCatalogVariantsScreenState
   void _setGroup(DrugCatalogGroup group) {
     _group = group;
     _variants = group.variants;
+    // One package of this name: nothing to choose, straight to the form.
+    if (_variants.length == 1) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _choose(_variants.single, replace: true);
+      });
+    }
   }
+
+  DrugVariantSteps get _steps =>
+      DrugVariantSteps(_variants, form: _form, dose: _dose, size: _size);
 
   Future<void> _load() async {
     setState(() {
@@ -80,16 +104,13 @@ class _DrugCatalogVariantsScreenState
     }
   }
 
-  List<DrugCatalogVariant> get _visible => _form == null
-      ? _variants
-      : [
-          for (final variant in _variants)
-            if (shortDrugForm(variant.entry.form) == _form) variant,
-        ];
-
-  Future<void> _choose(DrugCatalogVariant variant) async {
+  Future<void> _choose(
+    DrugCatalogVariant variant, {
+    bool replace = false,
+  }) async {
     final entry = variant.entry;
     await _openForm(
+      replace: replace,
       extra: variant.isAmbiguous ? variant : entry,
       parameters: variant.isAmbiguous
           ? {
@@ -107,14 +128,26 @@ class _DrugCatalogVariantsScreenState
   Future<void> _openForm({
     Object? extra,
     Map<String, String>? parameters,
+    bool replace = false,
   }) async {
     if (_opening) return;
+    final query = {...?parameters, 'code': ?widget.boundCode};
+    if (replace) {
+      context.pushReplacement(
+        Uri(
+          path: AppRoutes.medicineNew,
+          queryParameters: query.isEmpty ? null : query,
+        ).toString(),
+        extra: extra,
+      );
+      return;
+    }
     setState(() => _opening = true);
     try {
       final saved = await context.push<bool>(
         Uri(
           path: AppRoutes.medicineNew,
-          queryParameters: parameters,
+          queryParameters: query.isEmpty ? null : query,
         ).toString(),
         extra: extra,
       );
@@ -138,7 +171,7 @@ class _DrugCatalogVariantsScreenState
         bottom: false,
         child: Column(
           children: [
-            TitleNavBar.modal(title: _group?.name ?? 'Варианты'),
+            TitleNavBar.modal(title: _title),
             Expanded(
               child: Align(
                 alignment: Alignment.topCenter,
@@ -190,82 +223,148 @@ class _DrugCatalogVariantsScreenState
         ],
       );
     }
-    final forms = drugVariantForms(_variants);
-    final visible = _visible;
-    return ListView.builder(
-      padding: EdgeInsets.fromLTRB(16, 8, 16, bottom),
-      itemCount: visible.length + 3,
-      itemBuilder: (context, index) {
-        if (index == 0) {
-          if (forms.length < 2) return const SizedBox.shrink();
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 20),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              clipBehavior: Clip.none,
-              child: Row(
-                children: [
-                  AppChip(
-                    label: 'Все · ${_variants.length}',
-                    selected: _form == null,
-                    onTap: () => setState(() => _form = null),
-                  ),
-                  for (final (form, count) in forms) ...[
-                    const SizedBox(width: 8),
-                    AppChip(
-                      key: ValueKey('variant-filter-$form'),
-                      label: '$form · $count',
-                      selected: _form == form,
-                      onTap: () =>
-                          setState(() => _form = _form == form ? null : form),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          );
-        }
-        if (index == 1) {
-          return Semantics(
+    final steps = _steps;
+    final result = steps.result;
+    final unit = steps.sizes.any((size) => size.endsWith('шт.'))
+        ? _piecesWord(steps.chosenForm)
+        : null;
+    Widget step(String title, List<Widget> chips) => Padding(
+      padding: const EdgeInsets.only(top: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
             header: true,
             child: Text(
-              'Выберите, что у вас на упаковке',
+              title,
               style: AppTypography.bodyMedium.copyWith(
                 color: palette.textSecondary,
               ),
             ),
-          );
-        }
-        if (index == visible.length + 2) {
-          return Padding(
-            // 20 to the text; the 44 pt link centres its 22 pt line.
-            padding: const EdgeInsets.only(top: 9),
-            child: _manualLink(group.name),
-          );
-        }
-        final variant = visible[index - 2];
-        final entry = variant.entry;
-        final maker = entry.manufacturer.trim().isEmpty
-            ? ''
-            : entry.displayManufacturer;
-        return Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: CatalogListItem(
-            key: ValueKey('catalog-entry-${entry.id}'),
-            title: drugVariantTitle(entry),
-            details: drugVariantDetails(variant),
-            source: entry.isInactive
-                ? [
-                    maker,
-                    'запись недействующая',
-                  ].where((part) => part.isNotEmpty).join(' · ')
-                : maker,
-            gtin: variant.isAmbiguous ? null : entry.gtin,
-            photoName: entry.name,
-            onTap: _opening ? null : () => _choose(variant),
           ),
-        );
-      },
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: chips),
+        ],
+      ),
     );
+    final note = _note(steps, group);
+    return Column(
+      children: [
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+            children: [
+              if (note != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    note,
+                    style: AppTypography.bodySmall.copyWith(
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ),
+              if (steps.showForm)
+                step('Форма', [
+                  for (final (form, count) in steps.forms)
+                    AppChip(
+                      key: ValueKey('variant-filter-$form'),
+                      label: form,
+                      count: '$count',
+                      selected: _form == form,
+                      onTap: () => setState(() {
+                        _form = form;
+                        _dose = null;
+                        _size = null;
+                      }),
+                    ),
+                ]),
+              if (steps.showDose)
+                step('Дозировка', [
+                  for (final dose in steps.doses)
+                    AppChip(
+                      label: dose,
+                      selected: _dose == dose,
+                      onTap: () => setState(() {
+                        _dose = dose;
+                        _size = null;
+                      }),
+                    ),
+                ]),
+              if (steps.showSize)
+                step(
+                  unit == null
+                      ? 'Сколько в упаковке'
+                      : 'Сколько $unit в упаковке',
+                  [
+                    for (final size in [
+                      ...steps.sizes,
+                      DrugVariantSteps.otherSize,
+                    ])
+                      AppChip(
+                        label: size,
+                        selected: _size == size,
+                        onTap: () => setState(() => _size = size),
+                      ),
+                  ],
+                ),
+              const SizedBox(height: 11),
+              _manualLink(group.name),
+            ],
+          ),
+        ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: palette.background,
+            border: Border(top: BorderSide(color: palette.divider, width: 0.5)),
+          ),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(16, 12, 16, bottom),
+            child: SizedBox(
+              width: double.infinity,
+              child: AppButton(
+                key: const ValueKey('variants-next'),
+                label: 'Дальше',
+                onPressed: result == null || _opening
+                    ? null
+                    : () => _choose(result),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// «Ибупрофен», or «Нурофен, 200 мг» when the dose is the only one.
+  String get _title {
+    final group = _group;
+    if (group == null) return 'Варианты';
+    final steps = _steps;
+    return !steps.showDose && steps.chosenDose != null
+        ? '${group.name}, ${steps.chosenDose}'
+        : group.name;
+  }
+
+  String? _note(DrugVariantSteps steps, DrugCatalogGroup group) {
+    if (widget.fromKit case final kit?
+        when _form == widget.initialForm && _dose == widget.initialDose) {
+      return 'Выбрали как у вас ${kitLocativeLower(kit)} — можно поменять';
+    }
+    if (!steps.showForm && !steps.showDose && steps.chosenForm != null) {
+      final form = formPrepositional(steps.chosenForm!);
+      final dose = steps.chosenDose;
+      return '${group.name} бывает только в $form'
+          '${dose == null ? '' : ' по $dose'} — осталось выбрать упаковку.';
+    }
+    return null;
+  }
+
+  static String? _piecesWord(String? form) {
+    final lower = form?.toLowerCase() ?? '';
+    if (lower.startsWith('таблет')) return 'таблеток';
+    if (lower.startsWith('капсул')) return 'капсул';
+    if (lower.startsWith('свеч')) return 'свечей';
+    return null;
   }
 }

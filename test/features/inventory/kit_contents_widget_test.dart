@@ -7,9 +7,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:aptechka/core/ui/filter_chip.dart';
+
+import '../../support/demo_state.dart';
 
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() => SharedPreferences.setMockInitialValues(demoPreferences()));
   tearDown(hideAppToast);
 
   Future<ProviderContainer> pumpInventory(WidgetTester tester) async {
@@ -35,13 +38,14 @@ void main() {
     await pumpInventory(tester);
     expect(find.text('Дом'), findsOneWidget);
     expect(find.textContaining('требуют внимания'), findsOneWidget);
-    expect(find.textContaining('Все · '), findsOneWidget);
+    expect(find.widgetWithText(AppFilterChip, 'Все'), findsOneWidget);
     expect(find.text('Требуют внимания'), findsOneWidget);
     expect(find.text('Остальные'), findsOneWidget);
 
-    await tester.ensureVisible(find.textContaining('Срок истёк ·'));
+    final expired = find.widgetWithText(AppFilterChip, 'Срок истёк');
+    await tester.ensureVisible(expired);
     await tester.pumpAndSettle();
-    await tester.tap(find.textContaining('Срок истёк ·'));
+    await tester.tap(expired);
     await tester.pumpAndSettle();
     expect(find.text('Остальные'), findsNothing);
   });
@@ -56,10 +60,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Остаток'));
     await tester.pumpAndSettle();
-    expect(find.text('Ибупрофен, 200 мг'), findsOneWidget);
+    // The card's sheet (880:14866).
+    expect(find.text('Сколько осталось?'), findsOneWidget);
+    expect(find.text('Ибупрофен, 200 мг · верхняя полка'), findsOneWidget);
     await tester.tap(find.bySemanticsLabel('Меньше'));
     await tester.pump();
-    expect(find.text('Было 14'), findsOneWidget);
+    expect(find.textContaining('Было 14'), findsOneWidget);
     await tester.tap(find.text('Сохранить'));
     await tester.pumpAndSettle();
     final stock = container

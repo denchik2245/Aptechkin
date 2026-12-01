@@ -42,19 +42,16 @@ extension KitOperations on AppState {
   bool isKitNameTaken(String name, {String? exceptId}) {
     final normalized = name.trim().toLowerCase();
     return pharmacies.any(
-      (item) => item.id != exceptId && item.name.trim().toLowerCase() == normalized,
+      (item) =>
+          item.id != exceptId && item.name.trim().toLowerCase() == normalized,
     );
   }
 
-  AppState addKit(Pharmacy kit) => copyWith(
-    pharmacies: [...pharmacies, kit],
-    selectedPharmacyId: kit.id,
-  );
+  AppState addKit(Pharmacy kit) =>
+      copyWith(pharmacies: [...pharmacies, kit], selectedPharmacyId: kit.id);
 
   AppState updateKit(Pharmacy kit) => copyWith(
-    pharmacies: [
-      for (final item in pharmacies) item.id == kit.id ? kit : item,
-    ],
+    pharmacies: [for (final item in pharmacies) item.id == kit.id ? kit : item],
   );
 
   /// Marks a kit as changed «now» for the «Проверено …» line.
@@ -110,14 +107,40 @@ extension KitOperations on AppState {
     if (moveTo != null && now != null) result = result.touchKit(moveTo, now);
     return result;
   }
+
+  /// «Аптечки / Изменить порядок» (1407:22261): kits in the order of [ids];
+  /// kits missing from [ids] keep their place at the end.
+  AppState reorderKits(List<String> ids) {
+    final byId = {for (final kit in pharmacies) kit.id: kit};
+    final ordered = [for (final id in ids) ?byId[id]];
+    final rest = pharmacies.where((kit) => !ids.contains(kit.id));
+    return copyWith(pharmacies: [...ordered, ...rest]);
+  }
+
+  /// «Выйти из чужой аптечки» (1377:18295): the kit stays with its owner, so
+  /// on this device it disappears together with its packages. Own kits are
+  /// deleted, not left.
+  AppState leaveKit(String id) {
+    final kit = kitById(id);
+    if (kit == null || kit.isOwn) return this;
+    return deleteKit(id);
+  }
 }
 
 /// «Проверено …» wording from the «kit card» description: сегодня, вчера,
 /// N дней / недель / месяцев назад, больше года назад.
 String checkedAgoLabel(DateTime? checkedAt, DateTime now) {
   if (checkedAt == null) return 'Ещё не проверяли';
+  return 'Проверено ${_agoLabel(checkedAt, now)}';
+}
+
+/// «Создана сегодня» on the card of an empty kit (1398:18424).
+String createdAgoLabel(DateTime createdAt, DateTime now) =>
+    'Создана ${_agoLabel(createdAt, now)}';
+
+String _agoLabel(DateTime date, DateTime now) {
   final today = DateTime(now.year, now.month, now.day);
-  final day = DateTime(checkedAt.year, checkedAt.month, checkedAt.day);
+  final day = DateTime(date.year, date.month, date.day);
   final days = today.difference(day).inDays;
   String plural(int n, String one, String few, String many) {
     final mod10 = n % 10;
@@ -144,7 +167,7 @@ String checkedAgoLabel(DateTime? checkedAt, DateTime now) {
   } else {
     ago = 'больше года назад';
   }
-  return 'Проверено $ago';
+  return ago;
 }
 
 /// Storage places and moving packages between kits.
@@ -160,15 +183,15 @@ extension PlaceOperations on AppState {
     return [...listed, ...used];
   }
 
-  int countAt(String kitId, String place) => medicinesIn(
-    kitId,
-  ).where((item) => item.location.trim() == place.trim()).length;
+  int countAt(String kitId, String place) =>
+      medicinesIn(kitId)
+          .where((item) => item.location.trim() == place.trim())
+          .length;
 
   bool isPlaceTaken(String kitId, String name, {String? except}) {
     final normalized = name.trim().toLowerCase();
-    return placesOf(kitId).any(
-      (item) => item != except && item.toLowerCase() == normalized,
-    );
+    return placesOf(kitId)
+        .any((item) => item != except && item.toLowerCase() == normalized);
   }
 
   AppState _withPlaces(String kitId, List<String> places) {
@@ -218,7 +241,9 @@ extension PlaceOperations on AppState {
     required String place,
     DateTime? now,
   }) {
-    final package = medicines.where((item) => item.id == medicineId).firstOrNull;
+    final package = medicines
+        .where((item) => item.id == medicineId)
+        .firstOrNull;
     if (package == null || kitById(kitId) == null) return this;
     var result = copyWith(
       medicines: [
@@ -259,10 +284,9 @@ extension PackageOperations on AppState {
       medicines: [
         for (final item in medicines)
           item.id == id
-              ? edit(item).copyWith(
-                  updatedAt: now,
-                  stockUpdatedAt: stock ? now : null,
-                )
+              ? edit(
+                  item,
+                ).copyWith(updatedAt: now, stockUpdatedAt: stock ? now : null)
               : item,
       ],
     ).touchKit(package.pharmacyId, now);

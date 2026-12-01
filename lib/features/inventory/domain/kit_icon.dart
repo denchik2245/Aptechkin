@@ -24,7 +24,15 @@ enum KitIcon {
   pill('Таблетка'),
   shield('Защита'),
   star('Звезда'),
-  gift('Подарок');
+  gift('Подарок'),
+  kitchen('Кухня'),
+  bathroom('Ванная'),
+  train('Поезд'),
+  bicycle('Велосипед'),
+  baby('Малыш'),
+  elderly('Пожилые'),
+  thermometer('Термометр'),
+  drop('Капля');
 
   const KitIcon(this.label);
   final String label;
@@ -54,6 +62,11 @@ enum KitIcon {
       ('собак', KitIcon.pet),
       ('спорт', KitIcon.sport),
       ('квартир', KitIcon.apartment),
+      ('кухн', KitIcon.kitchen),
+      ('ванн', KitIcon.bathroom),
+      ('поезд', KitIcon.train),
+      ('велос', KitIcon.bicycle),
+      ('малыш', KitIcon.baby),
     ]) {
       if (text.contains(pattern)) return icon;
     }
@@ -72,6 +85,8 @@ const kitIconGroups = <(String, List<KitIcon>)>[
       KitIcon.tent,
       KitIcon.bedroom,
       KitIcon.fridge,
+      KitIcon.kitchen,
+      KitIcon.bathroom,
     ],
   ),
   (
@@ -83,6 +98,8 @@ const kitIconGroups = <(String, List<KitIcon>)>[
       KitIcon.backpack,
       KitIcon.bag,
       KitIcon.work,
+      KitIcon.train,
+      KitIcon.bicycle,
     ],
   ),
   (
@@ -94,6 +111,8 @@ const kitIconGroups = <(String, List<KitIcon>)>[
       KitIcon.heart,
       KitIcon.pet,
       KitIcon.study,
+      KitIcon.baby,
+      KitIcon.elderly,
     ],
   ),
   (
@@ -105,6 +124,8 @@ const kitIconGroups = <(String, List<KitIcon>)>[
       KitIcon.shield,
       KitIcon.star,
       KitIcon.gift,
+      KitIcon.thermometer,
+      KitIcon.drop,
     ],
   ),
 ];

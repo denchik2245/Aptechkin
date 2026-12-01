@@ -9,7 +9,7 @@ class ExpirySummary extends StatelessWidget {
     required this.expired,
     required this.soon,
     this.okLabel = 'В норме',
-    this.longSoonLabel = false,
+    this.empty = false,
     this.expiredText,
     this.soonText,
     super.key,
@@ -23,8 +23,9 @@ class ExpirySummary extends StatelessWidget {
   final int soon;
   final String okLabel;
 
-  /// «3 скоро истекут» when only soon items exist (as on the swipe frame).
-  final bool longSoonLabel;
+  /// «Нет лекарств» with the grey `status / empty` icon (state «Нет
+  /// лекарств», an empty kit).
+  final bool empty;
 
   static String expiredLabel(int count) {
     final mod10 = count % 10;
@@ -54,15 +55,12 @@ class ExpirySummary extends StatelessWidget {
     );
     final both = expired > 0 && soon > 0;
     final List<Widget> items = [
-      if (expired > 0) item('status-fail-18', expiredText ?? expiredLabel(expired), 6),
+      if (expired > 0)
+        item('status-fail-18', expiredText ?? expiredLabel(expired), 6),
       if (soon > 0)
-        item(
-          'status-soon-18',
-          soonText ??
-              (!both && longSoonLabel ? '$soon скоро истекут' : '$soon скоро'),
-          both ? 5 : 6,
-        ),
-      if (expired == 0 && soon == 0) item('status-ok-18', okLabel, 6),
+        item('status-soon-18', soonText ?? '$soon скоро', both ? 5 : 6),
+      if (expired == 0 && soon == 0)
+        item(empty ? 'status-empty-16' : 'status-ok-18', okLabel, 6),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

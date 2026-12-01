@@ -29,9 +29,14 @@ abstract final class AppRoutes {
   /// Scanner that returns the GTIN to the caller instead of adding.
   static const scannerPick = '/scanner?pick=1';
 
-  /// «Несколько упаковок подряд» (890:15548): scanned packages are added
-  /// from a quick card, then [addSummary] lists them.
-  static const scannerBatch = '/scanner?batch=1';
+  /// «Поиск / Сканер» (1531:24180) «Есть ли дома?»: returns the GTIN to
+  /// the all-kits search.
+  static const scannerFind = '/scanner?find=1';
+
+  /// The scanner that keeps the packages added so far («Добавлено N»):
+  /// after «Сохранить и добавить ещё» and «Сканировать ещё». The plain
+  /// [scanner] starts a new batch.
+  static const scannerMore = '/scanner?more=1';
   static const addSummary = '/scanner/summary';
   static const places = '/places';
 
@@ -45,6 +50,11 @@ abstract final class AppRoutes {
   /// «Поиск по названию» already filled with [query].
   static String medicineSelectQuery(String query) =>
       Uri(path: medicineSelect, queryParameters: {'q': query}).toString();
+
+  /// «Найти по названию» after «Нет в справочнике»: the chosen drug keeps
+  /// the scanned [code].
+  static String medicineSelectForCode(String code) =>
+      Uri(path: medicineSelect, queryParameters: {'code': code}).toString();
   static const medicineVariants = '/medicine/variants';
   static const medicineNew = '/medicine/new';
   static String medicine(String id) => '/medicine/$id';

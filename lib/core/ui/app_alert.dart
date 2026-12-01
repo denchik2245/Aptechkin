@@ -37,7 +37,7 @@ Future<bool> showAppAlert({
                   color: palette.textPrimary,
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 8),
               Text(
                 message,
                 textAlign: TextAlign.center,
@@ -45,7 +45,7 @@ Future<bool> showAppAlert({
                   color: palette.textSecondary,
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 24),
               Row(
                 children: [
                   Expanded(

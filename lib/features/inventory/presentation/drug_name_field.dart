@@ -6,6 +6,7 @@ import 'package:aptechka/core/ui/app_field.dart';
 import 'package:aptechka/core/utils/russian_count.dart';
 import 'package:aptechka/features/inventory/data/drug_catalog_service.dart';
 import 'package:aptechka/features/inventory/domain/drug_catalog_search.dart';
+import 'package:aptechka/features/inventory/domain/package_status.dart';
 import 'package:aptechka/features/inventory/presentation/widgets/catalog_item.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -171,7 +172,8 @@ class _DrugNameFieldState extends ConsumerState<DrugNameField> {
               details: CatalogItemCard.detailsOf(entry),
               source: entry.isInactive
                   ? 'В источнике: ${entry.registrationStatus}'
-                  : CatalogItemCard.sourceOf(entry),
+                  : null,
+              formIcon: formIcon(entry.form, unit: entry.unit),
               gtin: entry.gtin,
               photoName: entry.name,
               onTap: () => _choose(entry),

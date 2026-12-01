@@ -102,8 +102,7 @@ final appRouter = GoRouter(
                   routes: [
                     GoRoute(
                       path: 'digest',
-                      builder: (context, state) =>
-                          const DigestScheduleScreen(),
+                      builder: (context, state) => const DigestScheduleScreen(),
                     ),
                   ],
                 ),
@@ -196,6 +195,7 @@ final appRouter = GoRouter(
       path: AppRoutes.medicineSelect,
       builder: (context, state) => DrugCatalogScreen(
         initialQuery: state.uri.queryParameters['q'] ?? '',
+        boundCode: state.uri.queryParameters['code'],
       ),
     ),
     GoRoute(
@@ -206,6 +206,10 @@ final appRouter = GoRouter(
         initialGroup: state.extra is DrugCatalogGroup
             ? state.extra as DrugCatalogGroup
             : null,
+        initialForm: state.uri.queryParameters['form'],
+        initialDose: state.uri.queryParameters['dose'],
+        fromKit: state.uri.queryParameters['kit'],
+        boundCode: state.uri.queryParameters['code'],
       ),
     ),
     GoRoute(
@@ -224,6 +228,8 @@ final appRouter = GoRouter(
             .where((value) => value.isNotEmpty)
             .toList(),
         scannedGtin: state.uri.queryParameters['scanned'],
+        boundCode: state.uri.queryParameters['code'],
+        initialKitId: state.uri.queryParameters['kit'],
         scannedExpiry: DateTime.tryParse(
           state.uri.queryParameters['expiry'] ?? '',
         ),
@@ -269,8 +275,11 @@ final appRouter = GoRouter(
       parentNavigatorKey: _rootNavigatorKey,
       path: AppRoutes.scanner,
       builder: (context, state) => BarcodeScannerScreen(
-        pickOnly: state.uri.queryParameters['pick'] == '1',
-        batch: state.uri.queryParameters['batch'] == '1',
+        pickOnly:
+            state.uri.queryParameters['pick'] == '1' ||
+            state.uri.queryParameters['find'] == '1',
+        find: state.uri.queryParameters['find'] == '1',
+        keepBatch: state.uri.queryParameters['more'] == '1',
       ),
     ),
     GoRoute(

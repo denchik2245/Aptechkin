@@ -11,13 +11,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../support/demo_state.dart';
+
 void main() {
   Future<ProviderContainer> pumpSearch(
     WidgetTester tester, {
     Size size = const Size(390, 844),
     double textScale = 1,
   }) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues(demoPreferences());
     final container = ProviderContainer();
     addTearDown(container.dispose);
     await container.read(appControllerProvider.future);
@@ -45,21 +47,24 @@ void main() {
   }
 
   testWidgets('start, results by kit and «Недавние»', (tester) async {
-    await pumpSearch(tester);
+    final container = await pumpSearch(tester);
     expect(find.text('Поиск'), findsOneWidget);
-    expect(find.text('Лекарство во всех аптечках'), findsOneWidget);
+    expect(find.text('Название или вещество'), findsOneWidget);
+    expect(find.byTooltip('Сканировать код'), findsOneWidget);
     expect(find.text('Недавние'), findsNothing);
+    // No «Для чего» marks yet: nothing to list.
+    expect(find.text('Что есть от…'), findsNothing);
+    final controller = container.read(appControllerProvider.notifier);
+    await controller.setPurposes('ibuprofen-demo', [MedicinePurpose.fever]);
+    await controller.setPurposes('drops-demo', [
+      MedicinePurpose.runnyNose,
+      MedicinePurpose.fever,
+    ]);
+    await tester.pumpAndSettle();
     expect(find.text('Что есть от…'), findsOneWidget);
-    for (final label in [
-      'Температура',
-      'Головная боль',
-      'Насморк',
-      'Кашель',
-      'Горло',
-      'Живот',
-    ]) {
-      expect(find.text(label), findsOneWidget);
-    }
+    expect(find.text('Температура'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+    expect(find.text('Насморк'), findsOneWidget);
 
     await search(tester, 'лоратадин');
     expect(find.text('Дом'), findsOneWidget);
@@ -106,9 +111,7 @@ void main() {
     expect(find.text('Дом · Верхняя полка'), findsOneWidget);
   });
 
-  testWidgets('nothing found opens the catalog with the query', (
-    tester,
-  ) async {
+  testWidgets('nothing found opens the catalog with the query', (tester) async {
     await pumpSearch(tester);
     await search(tester, 'аспирин');
     expect(find.text('Ни в одной аптечке нет'), findsOneWidget);
@@ -118,7 +121,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    await tester.tap(find.text('Найти вручную'));
+    await tester.tap(find.text('Добавить лекарство'));
     await tester.pumpAndSettle();
     final catalog = tester.widget<DrugCatalogScreen>(
       find.byType(DrugCatalogScreen),

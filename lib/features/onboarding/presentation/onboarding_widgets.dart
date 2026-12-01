@@ -1,4 +1,5 @@
 import 'package:aptechka/core/design/design.dart';
+import 'package:aptechka/core/widgets/app_icon_image.dart';
 import 'package:aptechka/core/widgets/design_icon.dart';
 import 'package:flutter/material.dart';
 
@@ -58,13 +59,6 @@ class HeroImage extends StatelessWidget {
   );
 }
 
-const _floatingShadow = [
-  BoxShadow(color: Color(0x141C1A33), blurRadius: 12, offset: Offset(0, 8)),
-];
-const _cardShadow = [
-  BoxShadow(color: Color(0x141C1A33), blurRadius: 24, offset: Offset(0, 8)),
-];
-
 /// Figma «kit chip» (684:940): kit icon, name and number of medicines.
 class KitChip extends StatelessWidget {
   const KitChip({
@@ -86,7 +80,7 @@ class KitChip extends StatelessWidget {
       decoration: BoxDecoration(
         color: palette.surfaceCard,
         borderRadius: BorderRadius.circular(AppRadius.xl),
-        boxShadow: _floatingShadow,
+        boxShadow: AppShadows.soft(palette),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -137,7 +131,7 @@ class BadgeCard extends StatelessWidget {
     decoration: BoxDecoration(
       color: context.palette.surfaceCard,
       borderRadius: BorderRadius.circular(AppRadius.lg),
-      boxShadow: _cardShadow,
+      boxShadow: AppShadows.soft(context.palette),
     ),
     child: Row(
       mainAxisSize: MainAxisSize.min,
@@ -179,7 +173,7 @@ class FloatingCard extends StatelessWidget {
     decoration: BoxDecoration(
       color: context.palette.surfaceCard,
       borderRadius: BorderRadius.circular(AppRadius.md),
-      boxShadow: _cardShadow,
+      boxShadow: AppShadows.soft(context.palette),
     ),
     child: child,
   );
@@ -211,12 +205,12 @@ class PushPreview extends StatelessWidget {
       decoration: BoxDecoration(
         color: palette.surfaceCard,
         borderRadius: BorderRadius.circular(AppRadius.lg),
-        boxShadow: _floatingShadow,
+        boxShadow: AppShadows.soft(palette),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const _AppBadge(),
+          const AppIconImage(size: 40, radius: AppRadius.sm),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -253,36 +247,6 @@ class PushPreview extends StatelessWidget {
 }
 
 /// «app icon» inside the push: brand square with a white cross.
-class _AppBadge extends StatelessWidget {
-  const _AppBadge();
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    Widget bar(double left, double top, double width, double height) =>
-        Positioned(
-          left: left,
-          top: top,
-          width: width,
-          height: height,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: palette.textOnAccent,
-              borderRadius: BorderRadius.circular(1.5),
-            ),
-          ),
-        );
-    return Container(
-      width: 40,
-      height: 40,
-      decoration: BoxDecoration(
-        color: palette.brandPrimary,
-        borderRadius: BorderRadius.circular(AppRadius.sm),
-      ),
-      child: Stack(children: [bar(11, 17, 18, 6), bar(17, 11, 6, 18)]),
-    );
-  }
-}
 
 /// Headline and paragraph of the «Bottom» block, centred.
 class OnboardingText extends StatelessWidget {

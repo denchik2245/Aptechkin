@@ -1,6 +1,4 @@
-/// «Для чего» marks. Picker order follows «Выбор / Для чего» (894:17683);
-/// «Боль в ухе» and «Раны» are not in that sheet but «Состояние аптечки»
-/// (863:12157) has categories for them, so they stay selectable.
+/// «Для чего» marks in the order of «Выбор / Для чего» (894:17683).
 /// The enum name is persisted.
 enum MedicinePurpose {
   fever('Температура', chipIcon: 'symptom/fever'),
@@ -9,21 +7,55 @@ enum MedicinePurpose {
   cough('Кашель', chipIcon: 'symptom/cough'),
   throat('Боль в горле', chipIcon: 'symptom/throat'),
   stomach('Живот', chipIcon: 'symptom/stomach'),
-  allergy('Аллергия', ownIcon: 'purpose/allergy'),
-  ear('Боль в ухе', ownIcon: 'purpose/ear'),
-  wounds('Раны', ownIcon: 'purpose/wounds'),
-  pressure('Давление'),
-  vitamins('Витамины'),
-  other('Другое');
+  allergy('Аллергия', chipIcon: 'symptom/allergy'),
+  ear('Боль в ухе', chipIcon: 'symptom/ear'),
+  wounds('Ушибы и раны', chipIcon: 'symptom/wounds'),
+  pressure('Давление', chipIcon: 'symptom/pressure'),
+  vitamins('Витамины', chipIcon: 'symptom/vitamins'),
+
+  /// Older packages may carry it; the picker has no «Другое» — an own
+  /// mark goes to «Свой вариант».
+  other('Другое', ownIcon: 'purpose/other');
+
+  /// Marks of the «Для чего» sheet: everything but [other].
+  static const picker = [
+    fever,
+    headache,
+    runnyNose,
+    cough,
+    throat,
+    stomach,
+    allergy,
+    ear,
+    wounds,
+    pressure,
+    vitamins,
+  ];
 
   const MedicinePurpose(this.label, {this.chipIcon, this.ownIcon});
+
+  /// 22 pt «icons / Purpose» icon of the «Что есть от…» rows in «Поиск»
+  /// (1591:25319).
+  String get listIcon => switch (this) {
+    fever => 'purpose/fever',
+    headache => 'purpose/headache',
+    runnyNose => 'purpose/runny_nose',
+    cough => 'purpose/cough',
+    throat => 'purpose/throat',
+    stomach => 'purpose/stomach',
+    allergy => 'purpose/allergy',
+    ear => 'purpose/ear',
+    wounds => 'purpose/wounds',
+    pressure => 'purpose/pressure',
+    vitamins => 'purpose/vitamins',
+    other => 'purpose/other',
+  };
   final String label;
 
-  /// 16 pt icon of the picker chip (in `assets/icons/figma/`); the sheet
-  /// shows the other marks without an icon.
+  /// 16 pt icon of the picker chip (in `assets/icons/figma/symptom/`).
   final String? chipIcon;
 
-  /// An «icons / Purpose» icon for marks without a chip icon.
+  /// An «icons / Purpose» icon for [other], which has no chip icon.
   final String? ownIcon;
 
   /// Icon of the «для чего» tag on the package card and of the «Для чего»

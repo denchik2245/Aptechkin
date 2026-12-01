@@ -5,11 +5,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/demo_state.dart';
+
 void main() {
   testWidgets('opens pharmacy, groups packages and shows package details', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues(demoPreferences());
     appRouter.go('/');
 
     await tester.pumpWidget(const ProviderScope(child: AptechkaApp()));
@@ -36,7 +38,7 @@ void main() {
   });
 
   testWidgets('shows only packages from the selected pharmacy', (tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues(demoPreferences());
     appRouter.go('/');
 
     await tester.pumpWidget(const ProviderScope(child: AptechkaApp()));

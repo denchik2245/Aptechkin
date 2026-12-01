@@ -11,6 +11,7 @@ import 'package:aptechka/core/utils/drug_text.dart';
 import 'package:aptechka/core/widgets/async_value_view.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
 import 'package:aptechka/features/inventory/domain/app_state.dart';
+import 'package:aptechka/features/inventory/domain/bound_code.dart';
 import 'package:aptechka/features/inventory/domain/kit_operations.dart';
 import 'package:aptechka/features/inventory/domain/package_detail.dart';
 import 'package:aptechka/features/inventory/domain/package_status.dart';
@@ -144,7 +145,7 @@ class _PackageDetailScreenState extends ConsumerState<PackageDetailScreen> {
   }
 
   Future<void> _editCount(Medicine package) async {
-    final quantity = await showStockSheet(context, package, fromCard: true);
+    final quantity = await showStockSheet(context, package);
     if (quantity == null) return;
     await _setQuantity(package, quantity);
   }
@@ -157,6 +158,16 @@ class _PackageDetailScreenState extends ConsumerState<PackageDetailScreen> {
       'Не удалось сохранить остаток. Повторите попытку.',
     );
   }
+
+  /// «Добавить упаковку» of «Закончилось» (875:13273): the form with the
+  /// same medicine, in the same kit.
+  Future<void> _addPackage(Medicine package) => context.push(
+    Uri(
+      path: AppRoutes.medicineNew,
+      queryParameters: {'kit': package.pharmacyId},
+    ).toString(),
+    extra: packageAsCatalogEntry(package),
+  );
 
   Future<void> _addNote(Medicine package) async {
     final note = await showNoteSheet(context, current: package.notes ?? '');
@@ -181,12 +192,7 @@ class _PackageDetailScreenState extends ConsumerState<PackageDetailScreen> {
   }
 
   Future<void> _move(AppState state, Medicine package) async {
-    final target = await showMoveSheet(
-      context,
-      state: state,
-      package: package,
-      fromCard: true,
-    );
+    final target = await showMoveSheet(context, state: state, package: package);
     if (target == null || !mounted) return;
     await _run(
       () => _controller.movePackage(
@@ -296,8 +302,11 @@ class _PackageDetailScreenState extends ConsumerState<PackageDetailScreen> {
       now,
       warningDays: settings.expiryWarningDays,
       lowStockThreshold: settings.lowStockThreshold,
-      course: packageCourse(state, package, now),
     );
+    final course = packageCourse(state, package, now);
+    // «Убрать» once: the banner already offers it (875:12806).
+    final bannerRemoves = canEdit && alert?.action == PackageAlertAction.remove;
+    final owner = state.kitById(package.pharmacyId)?.ownerLabel ?? '';
     final opened = openedSummary(
       package,
       now,
@@ -329,33 +338,35 @@ class _PackageDetailScreenState extends ConsumerState<PackageDetailScreen> {
                   PackageAlertTone.info => StatusBannerTone.info,
                 },
                 title: alert.title,
-                text: alert.text,
+                // «Только просмотр» (1718:26200): only the owner removes it.
+                text: !canEdit && alert.action == PackageAlertAction.remove
+                    ? viewOnlyRemoveText(owner)
+                    : alert.text,
                 actionLabel: canEdit
                     ? switch (alert.action) {
                         PackageAlertAction.remove => 'Убрать из аптечки',
                         PackageAlertAction.setExpiry => 'Указать срок',
                         PackageAlertAction.complete => 'Дополнить',
                         PackageAlertAction.setAfterOpening => 'Указать срок',
-                        PackageAlertAction.openCourse => 'Открыть курс',
-                        PackageAlertAction.kitState => 'Состояние аптечки',
+                        PackageAlertAction.addPackage => 'Добавить упаковку',
                         null => null,
                       }
                     : null,
                 onAction: !canEdit
                     ? null
                     : switch (alert.action) {
-                        PackageAlertAction.remove => () =>
-                            _remove(state, package),
-                        PackageAlertAction.setExpiry => () =>
-                            _setExpiry(package),
-                        PackageAlertAction.complete => () => _edit(package),
-                        PackageAlertAction.setAfterOpening => () =>
-                            _setAfterOpening(package),
-                        PackageAlertAction.openCourse => () => context.push(
-                          AppRoutes.course(alert.courseId!),
+                        PackageAlertAction.remove => () => _remove(
+                          state,
+                          package,
                         ),
-                        PackageAlertAction.kitState => () => context.push(
-                          AppRoutes.kitState(package.pharmacyId),
+                        PackageAlertAction.setExpiry => () => _setExpiry(
+                          package,
+                        ),
+                        PackageAlertAction.complete => () => _edit(package),
+                        PackageAlertAction.setAfterOpening =>
+                          () => _setAfterOpening(package),
+                        PackageAlertAction.addPackage => () => _addPackage(
+                          package,
                         ),
                         null => null,
                       },
@@ -413,7 +424,7 @@ class _PackageDetailScreenState extends ConsumerState<PackageDetailScreen> {
                     Expanded(
                       child: Center(
                         child: SwipeActionButton(
-                        width: null,
+                          width: null,
                           icon: 'swipe-open',
                           label: 'Вскрыть',
                           onTap: () => _open(package),
@@ -421,18 +432,21 @@ class _PackageDetailScreenState extends ConsumerState<PackageDetailScreen> {
                       ),
                     ),
                   ],
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Center(
-                      child: SwipeActionButton(
-                        width: null,
-                        icon: 'swipe-delete',
-                        label: 'Убрать',
-                        destructive: true,
-                        onTap: () => _remove(state, package),
+                  if (!bannerRemoves) ...[
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Center(
+                        // White, the red is in «Убрать …?» only (1720:26244).
+                        child: SwipeActionButton(
+                          width: null,
+                          icon: 'swipe-delete',
+                          label: 'Убрать',
+                          dangerIcon: true,
+                          onTap: () => _remove(state, package),
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ],
@@ -441,6 +455,22 @@ class _PackageDetailScreenState extends ConsumerState<PackageDetailScreen> {
               OpenedBlock(
                 summary: opened,
                 onSetTerm: canEdit ? () => _setAfterOpening(package) : null,
+              ),
+            ],
+            if (course != null) ...[
+              gap,
+              _sectionLabel('Лечение'),
+              const SizedBox(height: 8),
+              ActionGroup(
+                radius: AppRadius.md,
+                children: [
+                  ActionRow(
+                    title: course.title,
+                    subtitle: course.subtitle,
+                    onTap: () =>
+                        context.push(AppRoutes.course(course.course.id)),
+                  ),
+                ],
               ),
             ],
             if (others.isNotEmpty) ...[
@@ -519,6 +549,13 @@ class _PackageDetailScreenState extends ConsumerState<PackageDetailScreen> {
     );
   }
 
+  Widget _sectionLabel(String text) => Text(
+    text,
+    style: AppTypography.bodyMedium.copyWith(
+      color: context.palette.textSecondary,
+    ),
+  );
+
   Widget _stock(Medicine package, DateTime now, {required bool canEdit}) {
     final caption = stockCaption(package, now);
     switch (stockKindOf(package)) {
@@ -544,6 +581,7 @@ class _PackageDetailScreenState extends ConsumerState<PackageDetailScreen> {
       case StockKind.count:
         final quantity = package.quantity;
         return StockCounter(
+          minusPrimary: true,
           value: amountLabel(package),
           caption: caption,
           onValueTap: canEdit && !_saving ? () => _editCount(package) : null,

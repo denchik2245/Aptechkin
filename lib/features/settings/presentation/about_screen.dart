@@ -1,3 +1,4 @@
+import 'package:aptechka/core/widgets/app_icon_image.dart';
 import 'package:aptechka/app/app_info.dart';
 import 'package:aptechka/core/design/design.dart';
 import 'package:aptechka/core/ui/settings_list.dart';
@@ -20,7 +21,7 @@ class AboutScreen extends StatelessWidget {
           padding: const EdgeInsets.only(top: 8),
           child: Column(
             children: [
-              const _AppIcon(),
+              const AppIconImage(size: 72, radius: 18),
               const SizedBox(height: 8),
               Text(
                 'Аптечкин',
@@ -65,40 +66,6 @@ class AboutScreen extends StatelessWidget {
           ],
         ),
       ],
-    );
-  }
-}
-
-/// «app icon» (1161:25586): 72 pt brand square, radius 18, white cross.
-class _AppIcon extends StatelessWidget {
-  const _AppIcon();
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    Widget bar(double left, double top, double width, double height) =>
-        Positioned(
-          left: left,
-          top: top,
-          width: width,
-          height: height,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: palette.textOnAccent,
-              borderRadius: BorderRadius.circular(2.5),
-            ),
-          ),
-        );
-    return ExcludeSemantics(
-      child: Container(
-        width: 72,
-        height: 72,
-        decoration: BoxDecoration(
-          color: palette.brandPrimary,
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Stack(children: [bar(20, 31, 32, 10), bar(31, 20, 10, 32)]),
-      ),
     );
   }
 }

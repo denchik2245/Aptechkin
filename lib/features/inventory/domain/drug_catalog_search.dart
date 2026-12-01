@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:aptechka/core/utils/drug_text.dart';
 import 'package:aptechka/core/utils/russian_count.dart';
 import 'package:aptechka/features/inventory/data/mdlp_drug_catalog_service.dart';
@@ -35,7 +37,12 @@ class DrugSearchResult {
     this.byIngredient = const [],
     this.ingredient,
     this.similar = const [],
+    this.dose,
   });
+
+  /// «200 мг» when the query named a dose (1815:26641): the groups keep only
+  /// those packages and the labels say «По названию и дозе».
+  final String? dose;
 
   /// «По названию»: the name starts with the query.
   final List<DrugCatalogGroup> byName;
@@ -59,31 +66,150 @@ bool _ingredientMatches(String ingredient, String query) =>
     ingredient.startsWith(query) ||
     _words.allMatches(ingredient).any((m) => m.group(0)!.startsWith(query));
 
-DrugSearchResult searchDrugGroups(List<IndexedDrugGroup> groups, String text) {
-  final query = normalizeDrugQuery(text);
-  if (query.isEmpty) return const DrugSearchResult();
+/// The query split into a name, a dose («ибупрофен 200», «0,05%») and a
+/// form word («нурофен сироп»), as in the prototype (890:15549).
+typedef DrugQuery = ({String name, String? dose, String? form});
+
+const _formWords = <String, String>{
+  'таблет': 'таблетки',
+  'капсул': 'капсулы',
+  'сироп': 'сироп',
+  'суспенз': 'суспензия',
+  'капл': 'капли',
+  'спрей': 'спрей',
+  'мазь': 'мазь',
+  'мази': 'мазь',
+  'гел': 'гель',
+  'крем': 'крем',
+  'порош': 'порошок',
+  'раствор': 'раствор',
+  'свеч': 'свечи',
+  'пластыр': 'пластырь',
+};
+
+final _doseToken = RegExp(
+  r'^(\d+(?:\.\d+)?)\s*(мг|мкг|г|мл|ме|%)?$',
+  caseSensitive: false,
+);
+
+DrugQuery parseDrugQuery(String text) {
+  final words = normalizeDrugQuery(text).split(' ')
+    ..removeWhere((w) => w.isEmpty);
+  // «200 мг» comes as two words.
+  final joined = <String>[];
+  for (final word in words) {
+    if (joined.isNotEmpty &&
+        RegExp(r'^\d+(?:\.\d+)?$').hasMatch(joined.last) &&
+        RegExp(r'^(мг|мкг|г|мл|ме|%)$').hasMatch(word)) {
+      joined[joined.length - 1] = '${joined.last}$word';
+    } else {
+      joined.add(word);
+    }
+  }
+  String? dose;
+  String? form;
+  final name = <String>[];
+  for (final word in joined) {
+    final number = _doseToken.firstMatch(word.replaceAll(' ', ''));
+    final formWord = _formWords.entries
+        .where((e) => word.startsWith(e.key))
+        .firstOrNull;
+    if (number != null && name.isNotEmpty) {
+      dose ??= number.group(1);
+    } else if (formWord != null && name.isNotEmpty) {
+      form ??= formWord.value;
+    } else {
+      name.add(word);
+    }
+  }
+  return (name: name.join(' '), dose: dose, form: form);
+}
+
+/// The dose number of an entry matches «200» («200 мг», «200 мг/5 мл»).
+bool _doseMatches(DrugCatalogEntry entry, String dose) {
+  final numbers = RegExp(r'\d+(?:[.,]\d+)?')
+      .allMatches(entry.dosage)
+      .map((m) => m.group(0)!.replaceAll(',', '.'));
+  return numbers.any((n) => double.tryParse(n) == double.tryParse(dose));
+}
+
+DrugCatalogGroup? _narrow(DrugCatalogGroup group, DrugQuery query) {
+  final entries = [
+    for (final entry in group.entries)
+      if ((query.dose == null || _doseMatches(entry, query.dose!)) &&
+          (query.form == null ||
+              normalizeDrugQuery(entry.form).startsWith(
+                query.form!.substring(0, math.min(4, query.form!.length)),
+              )))
+        entry,
+  ];
+  if (entries.isEmpty) return null;
+  if (entries.length == group.entries.length) return group;
+  return DrugCatalogGroup(key: group.key, entries: entries);
+}
+
+/// «По названию» (exact name first, then the user's own names, then the
+/// rest) and «Содержит …»; a misspelt query gets «Похожие». [owned] are
+/// name keys of packages already in the kits.
+DrugSearchResult searchDrugGroups(
+  List<IndexedDrugGroup> groups,
+  String text, {
+  Set<String> owned = const {},
+}) {
+  final query = parseDrugQuery(text);
+  final name = query.name;
+  if (name.isEmpty) return const DrugSearchResult();
   final byName = <DrugCatalogGroup>[];
   final byIngredient = <IndexedDrugGroup>[];
   for (final item in groups) {
-    if (item.name.startsWith(query)) {
-      byName.add(item.group);
-    } else if (query.length >= 3 &&
-        item.ingredients.any((value) => _ingredientMatches(value, query))) {
-      byIngredient.add(item);
+    if (item.name.startsWith(name)) {
+      if (_narrow(item.group, query) case final group?) byName.add(group);
+    } else if (name.length >= 3 &&
+        item.ingredients.any((value) => _ingredientMatches(value, name))) {
+      if (_narrow(item.group, query) case final group?) {
+        byIngredient.add(IndexedDrugGroup(group));
+      }
     }
   }
+  int rank(DrugCatalogGroup group) {
+    final key = normalizeDrugQuery(group.name);
+    if (key == name) return 0;
+    if (owned.contains(group.key)) return 1;
+    return 2;
+  }
+
+  int order(DrugCatalogGroup a, DrugCatalogGroup b) {
+    final byRank = rank(a).compareTo(rank(b));
+    return byRank != 0 ? byRank : 0;
+  }
+
+  final dose = query.dose == null
+      ? null
+      : _doseLabel([
+          ...byName,
+          for (final item in byIngredient) item.group,
+        ], query.dose!);
   if (byName.isNotEmpty || byIngredient.isNotEmpty) {
+    final ingredientGroups = [for (final item in byIngredient) item.group]
+      ..sort(
+        (a, b) => owned.contains(a.key) == owned.contains(b.key)
+            ? 0
+            : owned.contains(a.key)
+            ? -1
+            : 1,
+      );
     return DrugSearchResult(
-      byName: byName,
-      byIngredient: [for (final item in byIngredient) item.group],
+      byName: List.of(byName)..sort(order),
+      byIngredient: ingredientGroups,
       ingredient: byIngredient.isEmpty
           ? null
-          : _ingredientLabel(byIngredient.first.group, query),
+          : _ingredientLabel(byIngredient.first.group, name),
+      dose: dose,
     );
   }
   final similar = <({DrugCatalogGroup group, int distance})>[];
   for (final item in groups) {
-    final distance = drugNameTypoDistance(item.name, query);
+    final distance = drugNameTypoDistance(item.name, name);
     if (distance != null) similar.add((group: item.group, distance: distance));
   }
   similar.sort((a, b) {
@@ -95,6 +221,26 @@ DrugSearchResult searchDrugGroups(List<IndexedDrugGroup> groups, String text) {
   });
   return DrugSearchResult(similar: [for (final item in similar) item.group]);
 }
+
+/// «200 мг» as the catalog writes the matching dose.
+String _doseLabel(List<DrugCatalogGroup> groups, String dose) {
+  for (final group in groups) {
+    for (final entry in group.entries) {
+      if (_doseMatches(entry, dose)) {
+        final match = RegExp(r'(\d+(?:[.,]\d+)?)\s*(мг|мкг|г|мл|МЕ|%)')
+            .firstMatch(entry.dosage);
+        if (match != null) {
+          return '${match.group(1)!.replaceAll('.', ',')} ${match.group(2)}'
+              .replaceAll(' %', '%');
+        }
+      }
+    }
+  }
+  return dose.replaceAll('.', ',');
+}
+
+/// Rows of one search section shown before «Ещё N» (893:17261).
+const drugRowsShown = 3;
 
 /// The ingredient the query matched, as written in the catalog, in lower
 /// case: «ибупрофен».
@@ -185,4 +331,134 @@ List<(String, int)> drugVariantForms(List<DrugCatalogVariant> variants) {
     counts[form] = (counts[form] ?? 0) + 1;
   }
   return [for (final MapEntry(:key, :value) in counts.entries) (key, value)];
+}
+
+/// «20 шт.», «100 мл», «30 г» — the size chip of «Сколько … в упаковке»
+/// (893:17423); `null` when the catalog does not say.
+String? drugVariantSize(DrugCatalogVariant variant) {
+  final pieces = variant.package.quantity;
+  if (pieces != null) return '$pieces шт.';
+  final match = RegExp(
+    r'(\d+(?:[.,]\d+)?)\s*(мл|г)\b',
+    caseSensitive: false,
+  ).firstMatch(variant.entry.packageDescription);
+  if (match == null) return null;
+  final number = double.tryParse(match.group(1)!.replaceAll(',', '.'));
+  if (number == null) return null;
+  final text = number == number.roundToDouble()
+      ? number.toInt().toString()
+      : number.toString().replaceAll('.', ',');
+  return '$text ${match.group(2)!.toLowerCase()}';
+}
+
+double _numberIn(String text) =>
+    double.tryParse(
+      RegExp(r'\d+(?:[.,]\d+)?')
+              .firstMatch(text)
+              ?.group(0)
+              ?.replaceAll(',', '.') ??
+          '',
+    ) ??
+    double.infinity;
+
+/// The three steps of «Поиск / Варианты препарата» (893:17423): form, dose
+/// and package size, each narrowing the next; a step with one option is
+/// skipped (1833:26928).
+class DrugVariantSteps {
+  DrugVariantSteps(this.variants, {this.form, this.dose, this.size});
+
+  final List<DrugCatalogVariant> variants;
+  final String? form;
+  final String? dose;
+  final String? size;
+
+  /// «Таблетки 61», «Суспензия 21»: most packages first.
+  List<(String, int)> get forms {
+    final counts = <String, int>{};
+    for (final variant in variants) {
+      final value = shortDrugForm(variant.entry.form);
+      counts[value] = (counts[value] ?? 0) + 1;
+    }
+    final list = [for (final e in counts.entries) (e.key, e.value)];
+    list.sort((a, b) => b.$2.compareTo(a.$2));
+    return list;
+  }
+
+  String? get chosenForm => forms.length == 1 ? forms.single.$1 : form;
+
+  List<DrugCatalogVariant> get _ofForm => [
+    for (final variant in variants)
+      if (chosenForm == null || shortDrugForm(variant.entry.form) == chosenForm)
+        variant,
+  ];
+
+  /// «200 мг», «400 мг» of the chosen form, smallest first.
+  List<String> get doses {
+    final values = {
+      for (final variant in _ofForm)
+        if (variant.entry.dosage.trim().isNotEmpty) variant.entry.dosage.trim(),
+    }.toList()..sort((a, b) => _numberIn(a).compareTo(_numberIn(b)));
+    return values;
+  }
+
+  String? get chosenDose => doses.length <= 1 ? doses.firstOrNull : dose;
+
+  List<DrugCatalogVariant> get _ofDose => [
+    for (final variant in _ofForm)
+      if (chosenDose == null || variant.entry.dosage.trim() == chosenDose)
+        variant,
+  ];
+
+  /// «10 шт.», «20 шт.», smallest first.
+  List<String> get sizes {
+    final values = {
+      for (final variant in _ofDose) ?drugVariantSize(variant),
+    }.toList()..sort((a, b) => _numberIn(a).compareTo(_numberIn(b)));
+    return values;
+  }
+
+  /// Steps on screen: one option means nothing to choose.
+  bool get showForm => forms.length > 1;
+  bool get showDose => doses.length > 1;
+  bool get showSize => sizes.length > 1;
+
+  /// The package to open: «Другое» size or a single one takes the first of
+  /// the chosen form and dose.
+  DrugCatalogVariant? get result {
+    if (showForm && form == null) return null;
+    if (showDose && dose == null) return null;
+    final candidates = _ofDose;
+    if (candidates.isEmpty) return null;
+    if (!showSize || size == null || size == otherSize) {
+      return showSize && size == null ? null : candidates.first;
+    }
+    return candidates.firstWhere(
+      (variant) => drugVariantSize(variant) == size,
+      orElse: () => candidates.first,
+    );
+  }
+
+  static const otherSize = 'Другое';
+}
+
+/// «таблетках», «суспензии»: the form after «бывает только в».
+String formPrepositional(String form) {
+  final lower = form.toLowerCase();
+  for (final (stem, word) in const [
+    ('таблет', 'таблетках'),
+    ('капсул', 'капсулах'),
+    ('суспенз', 'суспензии'),
+    ('сироп', 'сиропе'),
+    ('капл', 'каплях'),
+    ('мазь', 'мази'),
+    ('гел', 'геле'),
+    ('спрей', 'спрее'),
+    ('раствор', 'растворе'),
+    ('крем', 'креме'),
+    ('порош', 'порошке'),
+    ('свеч', 'свечах'),
+  ]) {
+    if (lower.startsWith(stem)) return word;
+  }
+  return 'форме «$form»';
 }

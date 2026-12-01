@@ -19,6 +19,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../inventory/package_form_helpers.dart';
 
+import '../../support/demo_state.dart';
+
 void main() {
   const tablets = DrugCatalogEntry(
     id: 'mdlp:04600000000077',
@@ -171,10 +173,11 @@ void main() {
         ),
       );
       expect(find.text('Амброксол, 30 мг'), findsOneWidget);
-      expect(find.text('Срок до мая 2027 — из кода'), findsOneWidget);
-      expect(find.text('Подробнее'), findsOneWidget);
+      // A date from the code only fills the field (1751:26598).
+      expect(find.text('Май 2027'), findsOneWidget);
+      expect(find.text('Укажу позже'), findsOneWidget);
       expect(find.text('Положить в «Дом»'), findsOneWidget);
-      expect(find.text('Срок годности *'), findsNothing);
+      expect(find.text('Не добавлять'), findsOneWidget);
       await tester.tap(find.text('Верхняя полка'));
       await tester.pump();
       await tester.tap(find.text('Добавить'));
@@ -187,15 +190,20 @@ void main() {
         tester,
         const ScannedCode(gtin: '04600000000077', kind: ScanKind.barcode),
       );
-      expect(find.text('Найдено по штрихкоду'), findsOneWidget);
-      expect(find.text('Срок годности *'), findsOneWidget);
+      expect(find.text('Не выбрано'), findsOneWidget);
       await tester.tap(find.text('Добавить'));
       expect(picks, isEmpty);
+      // «Укажу позже» (892:16994) lets the package in without a date.
+      await tester.tap(find.text('Укажу позже'));
+      await tester.pump();
+      await tester.tap(find.text('Добавить'));
+      expect(picks.single.expiry, isNull);
+      expect(picks.single.place, 'Холодильник');
     });
   });
 
   group('batch screens', () {
-    setUp(() => SharedPreferences.setMockInitialValues({}));
+    setUp(() => SharedPreferences.setMockInitialValues(demoPreferences()));
 
     Future<ProviderContainer> mount(
       WidgetTester tester,
@@ -260,8 +268,8 @@ void main() {
         appRouter.routerDelegate.currentConfiguration.last.matchedLocation,
         AppRoutes.scanner,
       );
-      expect(find.text('Несколько подряд'), findsOneWidget);
       expect(find.text('Добавлено 1'), findsOneWidget);
+      expect(find.text('Готово'), findsOneWidget);
     });
 
     testWidgets('summary lists the batch and «Готово» clears it', (

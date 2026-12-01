@@ -12,8 +12,14 @@ class StockCounter extends StatelessWidget {
     this.caption = '',
     this.title = 'Осталось',
     this.onValueTap,
+    this.minusPrimary = false,
     super.key,
   });
+
+  /// The package card (874:12534): «+ · value · −», «−» is the main
+  /// (brand) button on the right — people mostly come to take pills off.
+  /// The add form keeps «− · value · +» with «+» main.
+  final bool minusPrimary;
 
   final String title;
   final String value;
@@ -38,13 +44,22 @@ class StockCounter extends StatelessWidget {
       ),
       child: Row(
         children: [
-          _RoundButton(
-            tooltip: 'Меньше',
-            icon: 'stock-minus-20',
-            background: palette.buttonSecondary,
-            iconColor: palette.textPrimary,
-            onTap: onMinus,
-          ),
+          if (minusPrimary)
+            _RoundButton(
+              tooltip: 'Больше',
+              icon: 'stock-plus-20',
+              background: palette.buttonSecondary,
+              iconColor: palette.textPrimary,
+              onTap: onPlus,
+            )
+          else
+            _RoundButton(
+              tooltip: 'Меньше',
+              icon: 'stock-minus-20',
+              background: palette.buttonSecondary,
+              iconColor: palette.textPrimary,
+              onTap: onMinus,
+            ),
           Expanded(
             child: Semantics(
               liveRegion: true,
@@ -72,13 +87,22 @@ class StockCounter extends StatelessWidget {
               ),
             ),
           ),
-          _RoundButton(
-            tooltip: 'Больше',
-            icon: 'stock-plus-20',
-            background: palette.brandPrimary,
-            iconColor: palette.textOnAccent,
-            onTap: onPlus,
-          ),
+          if (minusPrimary)
+            _RoundButton(
+              tooltip: 'Меньше',
+              icon: 'stock-minus-20',
+              background: palette.brandPrimary,
+              iconColor: palette.textOnAccent,
+              onTap: onMinus,
+            )
+          else
+            _RoundButton(
+              tooltip: 'Больше',
+              icon: 'stock-plus-20',
+              background: palette.brandPrimary,
+              iconColor: palette.textOnAccent,
+              onTap: onPlus,
+            ),
         ],
       ),
     );

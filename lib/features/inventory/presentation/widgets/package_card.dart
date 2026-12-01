@@ -121,7 +121,9 @@ class PackageCard extends StatelessWidget {
                               const SizedBox(height: 4),
                               _Line(
                                 icon: 'pin-16',
-                                text: place.isEmpty ? 'Место не указано' : place,
+                                text: place.isEmpty
+                                    ? 'Место не указано'
+                                    : place,
                                 style: secondary,
                               ),
                             ],
@@ -133,12 +135,17 @@ class PackageCard extends StatelessWidget {
                             children: [
                               if (package.purposes.firstOrNull
                                   case final purpose?)
-                                _Tag(icon: purpose.tagIcon, label: purpose.label)
-                              else if (package.customPurpose
-                                  case final custom?)
+                                _Tag(
+                                  icon: purpose.tagIcon,
+                                  label: purpose.label,
+                                )
+                              else if (package.customPurpose case final custom?)
                                 _Tag(icon: customPurposeIcon, label: custom),
                               _Tag(
-                                icon: formIcon(package.form, unit: package.unit),
+                                icon: formIcon(
+                                  package.form,
+                                  unit: package.unit,
+                                ),
                                 label: amountLabel(package),
                               ),
                             ],
@@ -227,7 +234,8 @@ class PackagePhoto extends ConsumerWidget {
   }) : gtin = package.catalogEntryId?.startsWith('mdlp:') == true
            ? package.catalogEntryId!.substring(5)
            : package.gtin,
-       name = package.name;
+       name = package.name,
+       placeholderIcon = 'form-bandage-24';
 
   /// Photo of a catalog entry before the package is saved.
   const PackagePhoto.gtin({
@@ -235,8 +243,13 @@ class PackagePhoto extends ConsumerWidget {
     required this.name,
     this.width = 90,
     this.height = 132,
+    this.placeholderIcon = 'form-bandage-24',
     super.key,
   }) : expandable = false;
+
+  /// Icon of the «without» placeholder: the form icon in the catalog rows
+  /// (889:15566), a bandage on package cards.
+  final String placeholderIcon;
 
   final String? gtin;
 
@@ -252,7 +265,7 @@ class PackagePhoto extends ConsumerWidget {
     final photo = ref.watch(drugPhotoProvider(gtin)).asData?.value;
     final placeholder = ColoredBox(
       color: palette.background,
-      child: const Center(child: DesignIcon('form-bandage-24', size: 24)),
+      child: Center(child: DesignIcon(placeholderIcon, size: 24)),
     );
     final box = SizedBox(
       width: width,
@@ -266,8 +279,7 @@ class PackagePhoto extends ConsumerWidget {
                 child: Image.asset(
                   photo.asset,
                   fit: BoxFit.contain,
-                  semanticLabel:
-                      'Фото упаковки ${readableDrugName(name)}',
+                  semanticLabel: 'Фото упаковки ${readableDrugName(name)}',
                   errorBuilder: (_, _, _) => placeholder,
                 ),
               ),

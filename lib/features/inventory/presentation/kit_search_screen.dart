@@ -1,16 +1,21 @@
 import 'package:aptechka/app/routes.dart';
 import 'package:aptechka/core/design/design.dart';
-import 'package:aptechka/core/ui/app_button.dart';
 import 'package:aptechka/core/ui/app_chip.dart';
+import 'package:aptechka/core/ui/app_toast.dart';
+import 'package:aptechka/core/ui/chevron_arrow.dart';
+import 'package:aptechka/core/ui/empty_state_card.dart';
 import 'package:aptechka/core/ui/search_field.dart';
 import 'package:aptechka/core/ui/status_banner.dart';
 import 'package:aptechka/core/widgets/async_value_view.dart';
+import 'package:aptechka/core/widgets/design_icon.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
+import 'package:aptechka/features/inventory/data/drug_catalog_service.dart';
 import 'package:aptechka/features/inventory/data/recent_searches.dart';
 import 'package:aptechka/features/inventory/domain/app_state.dart';
 import 'package:aptechka/features/inventory/domain/kit_search.dart';
 import 'package:aptechka/features/inventory/presentation/widgets/package_card.dart';
 import 'package:aptechka/features/medicines/domain/medicine.dart';
+import 'package:aptechka/features/medicines/domain/medicine_purpose.dart';
 import 'package:aptechka/features/shell/presentation/app_shell.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,6 +35,11 @@ class _KitSearchScreenState extends ConsumerState<KitSearchScreen> {
   final _query = TextEditingController();
   final _focus = FocusNode();
   List<String> _recent = const [];
+
+  /// The package read by «Есть ли дома?» (1531:24180): its readable name
+  /// and active ingredient. Cleared as soon as the query is edited.
+  ({String name, String ingredient})? _scanned;
+  bool _allSymptoms = false;
 
   @override
   void initState() {
@@ -51,7 +61,35 @@ class _KitSearchScreenState extends ConsumerState<KitSearchScreen> {
       text: text,
       selection: TextSelection.collapsed(offset: text.length),
     );
-    setState(() {});
+    setState(() => _scanned = null);
+  }
+
+  /// «Поиск / Сканер»: scan a package, look it up in the catalog and show
+  /// whether it or one with the same active ingredient is at home.
+  Future<void> _scan() async {
+    FocusScope.of(context).unfocus();
+    final gtin = await context.push<String>(AppRoutes.scannerFind);
+    if (gtin == null || !mounted) return;
+    final entry = await ref.read(drugCatalogServiceProvider).findByGtin(gtin);
+    if (!mounted) return;
+    if (entry == null) {
+      showAppToast(context, 'Не нашли препарат по коду');
+      return;
+    }
+    final text = [
+      entry.displayName,
+      if (entry.dosage.isNotEmpty) entry.dosage,
+    ].join(' ');
+    _query.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    setState(
+      () => _scanned = (
+        name: entry.displayName,
+        ingredient: entry.activeIngredient,
+      ),
+    );
   }
 
   void _open(Medicine package) {
@@ -87,18 +125,17 @@ class _KitSearchScreenState extends ConsumerState<KitSearchScreen> {
     final palette = context.palette;
     final now = DateTime.now();
     final warningDays = state.settings.expiryWarningDays;
-    final result = searchKits(
-      state,
-      _query.text,
-      now,
-      warningDays: warningDays,
-    );
+    final scanned = _scanned;
+    final result = scanned != null
+        ? searchKitsForScan(
+            state,
+            name: scanned.name,
+            ingredient: scanned.ingredient,
+          )
+        : searchKits(state, _query.text, now, warningDays: warningDays);
     final kitNames = {for (final kit in state.pharmacies) kit.id: kit.name};
 
-    List<Widget> cards(
-      List<KitSearchGroup> groups, {
-      bool withKit = false,
-    }) => [
+    List<Widget> cards(List<KitSearchGroup> groups, {bool withKit = false}) => [
       for (final group in groups) ...[
         const SizedBox(height: 20),
         _SectionLabel(group.title),
@@ -133,13 +170,25 @@ class _KitSearchScreenState extends ConsumerState<KitSearchScreen> {
             ),
             const SizedBox(height: 20),
             AppSearchField(
-              hint: 'Лекарство во всех аптечках',
+              hint: 'Название или вещество',
               controller: _query,
               focusNode: _focus,
-              onChanged: (_) => setState(() {}),
+              onChanged: (_) => setState(() => _scanned = null),
+              onScan: _scan,
             ),
             ...switch (result) {
-              KitSearchIdle() => _idle(),
+              KitSearchIdle() => _idle(state),
+              KitSearchScanned(:final banner, :final groups) => [
+                const SizedBox(height: 20),
+                StatusBanner(
+                  tone: banner.found
+                      ? StatusBannerTone.ok
+                      : StatusBannerTone.info,
+                  title: banner.title,
+                  text: banner.text,
+                ),
+                ...cards(groups),
+              ],
               KitSearchByName(:final groups, :final missing) => [
                 if (missing != null) ...[
                   const SizedBox(height: 20),
@@ -159,15 +208,27 @@ class _KitSearchScreenState extends ConsumerState<KitSearchScreen> {
                 ),
                 ...cards(found, withKit: true),
               ],
+              // «Ни в одной аптечке нет» (835:9170, 1523:23750, 1532:24783):
+              // the card of «Не нашли в справочнике»; nothing to add for a
+              // symptom.
               KitSearchNothing() => [
-                const SizedBox(height: 12),
-                _NothingFound(
-                  text: result.text,
-                  onFind: result.purpose != null
-                      ? null
-                      : () => context.push(
-                          AppRoutes.medicineSelectQuery(_query.text.trim()),
-                        ),
+                const SizedBox(height: 20 + 100),
+                Center(
+                  child: EmptyStateCard(
+                    image:
+                        'assets/illustrations/onboarding/empty-medicines.png',
+                    imageZoom: 1.1146,
+                    title: 'Ни в одной аптечке нет',
+                    text: result.text,
+                    buttonLabel: result.purpose != null
+                        ? null
+                        : 'Добавить лекарство',
+                    onPressed: () => context.push(
+                      AppRoutes.medicineSelectQuery(
+                        _scanned?.name ?? _query.text.trim(),
+                      ),
+                    ),
+                  ),
                 ),
               ],
             },
@@ -177,48 +238,149 @@ class _KitSearchScreenState extends ConsumerState<KitSearchScreen> {
     );
   }
 
-  List<Widget> _idle() => [
-    if (_recent.isNotEmpty) ...[
-      const SizedBox(height: 20),
-      const _SectionLabel('Недавние'),
-      const SizedBox(height: 8),
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
+  /// «Поиск / Начало» (835:8835): «Недавние» in one scrolling row and the
+  /// «Что есть от…» list of marks found in all kits.
+  List<Widget> _idle(AppState state) {
+    final symptoms = symptomCounts(state);
+    final shown = !_allSymptoms && symptoms.length > symptomRowsShown
+        ? symptoms.take(symptomRowsShown - 1).toList()
+        : symptoms;
+    final hidden = symptoms.length - shown.length;
+    return [
+      if (_recent.isNotEmpty) ...[
+        const SizedBox(height: 20),
+        const _SectionLabel('Недавние'),
+        const SizedBox(height: 8),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          clipBehavior: Clip.none,
+          child: Row(
+            children: [
+              for (final (i, text) in _recent.indexed) ...[
+                if (i > 0) const SizedBox(width: 8),
+                AppChip(
+                  label: text,
+                  icon: 'search-16',
+                  tintIcon: true,
+                  selected: false,
+                  onTap: () => _setQuery(text),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+      if (symptoms.isNotEmpty) ...[
+        const SizedBox(height: 20),
+        const _SectionLabel('Что есть от…'),
+        const SizedBox(height: 8),
+        _SymptomList(
+          rows: shown,
+          more: hidden,
+          onTap: (purpose) => _setQuery(purpose.label),
+          onMore: () => setState(() => _allSymptoms = true),
+        ),
+      ],
+    ];
+  }
+}
+
+/// «list» of «Что есть от…» (1591:25319): a white group of rows with the
+/// mark's icon on a plate, its name, the number of packages and «Arrow».
+class _SymptomList extends StatelessWidget {
+  const _SymptomList({
+    required this.rows,
+    required this.more,
+    required this.onTap,
+    required this.onMore,
+  });
+
+  final List<SymptomCount> rows;
+  final int more;
+  final ValueChanged<MedicinePurpose> onTap;
+  final VoidCallback onMore;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    Widget row({
+      required Widget icon,
+      required String title,
+      String? count,
+      required VoidCallback onTap,
+      required bool first,
+    }) => InkWell(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
+        decoration: first
+            ? null
+            : BoxDecoration(
+                border: Border(
+                  top: BorderSide(color: palette.divider, width: 0.5),
+                ),
+              ),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: palette.surfacePlate,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: icon,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                title,
+                style: AppTypography.bodyMedium.copyWith(
+                  color: palette.textPrimary,
+                ),
+              ),
+            ),
+            if (count != null) ...[
+              const SizedBox(width: 12),
+              Text(
+                count,
+                style: AppTypography.paragraph.copyWith(
+                  color: palette.textSecondary,
+                ),
+              ),
+            ],
+            const SizedBox(width: 12),
+            const ChevronArrow(),
+          ],
+        ),
+      ),
+    );
+    return Material(
+      color: palette.surfaceCard,
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
         children: [
-          for (final text in _recent)
-            AppChip(
-              label: text,
-              icon: 'search-16',
-              tintIcon: true,
-              selected: false,
-              onTap: () => _setQuery(text),
+          for (final (i, item) in rows.indexed)
+            row(
+              icon: DesignIcon(item.purpose.listIcon, size: 22),
+              title: item.purpose.label,
+              count: '${item.count}',
+              onTap: () => onTap(item.purpose),
+              first: i == 0,
+            ),
+          if (more > 0)
+            row(
+              icon: const DesignIcon('purpose/other', size: 22),
+              title: 'Ещё $more',
+              onTap: onMore,
+              first: false,
             ),
         ],
       ),
-    ],
-    const SizedBox(height: 20),
-    const _SectionLabel('Что есть от…'),
-    const SizedBox(height: 8),
-    Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        for (final (purpose, label) in searchSymptoms)
-          AppChip(
-            label: label,
-            icon: purpose.chipIcon,
-            selected: false,
-            onTap: () => _setQuery(label),
-          ),
-      ],
-    ),
-    const SizedBox(height: 8),
-    const _Hint(
-      'Ищем по названию и действующему веществу во всех ваших и общих '
-      'аптечках.',
-    ),
-  ];
+    );
+  }
 }
 
 /// «Дом · Ящик стола»: in the search by symptom cards of all kits are mixed.
@@ -255,45 +417,4 @@ class _Hint extends StatelessWidget {
       color: context.palette.textSecondary,
     ),
   );
-}
-
-/// «empty» of 835:9170: white card, title, text and «Найти вручную».
-class _NothingFound extends StatelessWidget {
-  const _NothingFound({required this.text, required this.onFind});
-  final String text;
-  final VoidCallback? onFind;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-      decoration: BoxDecoration(
-        color: palette.surfaceCard,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'Ни в одной аптечке нет',
-            textAlign: TextAlign.center,
-            style: AppTypography.bodyLarge.copyWith(color: palette.textPrimary),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            text,
-            textAlign: TextAlign.center,
-            style: AppTypography.bodySmall.copyWith(
-              color: palette.textSecondary,
-            ),
-          ),
-          if (onFind != null) ...[
-            const SizedBox(height: 12),
-            AppButton(label: 'Найти вручную', onPressed: onFind),
-          ],
-        ],
-      ),
-    );
-  }
 }

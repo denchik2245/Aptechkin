@@ -89,46 +89,33 @@ void main() {
   });
 
   test('ё and е match each other', () {
-    final result = searchKits(
-      state([package('a', 'Зелёнка')]),
-      'зеленка',
-      now,
-    );
+    final result = searchKits(state([package('a', 'Зелёнка')]), 'зеленка', now);
     expect(result, isA<KitSearchByName>());
     expect(normalizeSearchText('  Ёлка   зелёная '), 'елка зеленая');
   });
 
   test('found only in another kit: banner with the kit and place', () {
-    final result =
-        searchKits(
-              state([
-                package(
-                  'd1',
-                  'Траумель С',
-                  kit: 'dacha',
-                  place: 'Ящик в прихожей',
-                ),
-              ]),
-              'траумель',
-              now,
-            )
-            as KitSearchByName;
+    final result = searchKits(
+      state([
+        package('d1', 'Траумель С', kit: 'dacha', place: 'Ящик в прихожей'),
+      ]),
+      'траумель',
+      now,
+    ) as KitSearchByName;
     expect(result.groups.single.title, 'Дача');
     expect(result.missing!.title, 'В «Доме» нет');
     expect(result.missing!.text, 'Нашли в аптечке «Дача» — ящик в прихожей');
   });
 
   test('found in several other kits', () {
-    final result =
-        searchKits(
-              state([
-                package('d1', 'Траумель С', kit: 'dacha'),
-                package('c1', 'Траумель С', kit: 'car'),
-              ]),
-              'траумель',
-              now,
-            )
-            as KitSearchByName;
+    final result = searchKits(
+      state([
+        package('d1', 'Траумель С', kit: 'dacha'),
+        package('c1', 'Траумель С', kit: 'car'),
+      ]),
+      'траумель',
+      now,
+    ) as KitSearchByName;
     expect(result.missing!.text, 'Нашли в аптечках «Дача» и «Машина»');
   });
 
@@ -204,11 +191,80 @@ void main() {
 
   test('kitLocative declines simple names and keeps the rest', () {
     expect(kitLocative('Дом'), 'В «Доме»');
-    expect(kitLocative('Дача'), 'В «Даче»');
+    expect(kitLocative('Дача'), 'На «Даче»');
     expect(kitLocative('Машина'), 'В «Машине»');
     expect(kitLocative('Кухня'), 'В «Кухне»');
     expect(kitLocative('Аптечка мамы'), 'В аптечке «Аптечка мамы»');
     expect(kitLocative('Офис 2'), 'В аптечке «Офис 2»');
     expect(kitLocative('Портфель'), 'В аптечке «Портфель»');
+  });
+
+  test('«Что есть от…» counts marks in all kits, most first, no empty', () {
+    final rows = symptomCounts(
+      state([
+        package('a', 'Ибупрофен', purpose: MedicinePurpose.fever),
+        package('b', 'Нурофен', kit: 'mom', purpose: MedicinePurpose.fever),
+        package('c', 'Називин', purpose: MedicinePurpose.runnyNose),
+        package(
+          'd',
+          'Парацетамол',
+          quantity: 0,
+          purpose: MedicinePurpose.cough,
+        ),
+      ]),
+    );
+    expect(rows.map((row) => (row.purpose, row.count)), [
+      (MedicinePurpose.fever, 2),
+      (MedicinePurpose.runnyNose, 1),
+    ]);
+  });
+
+  test('scan: the same medicine at home → «Уже есть»', () {
+    final result = searchKitsForScan(
+      state([
+        package('a', 'Ибупрофен', ingredient: 'Ибупрофен'),
+        package('b', 'Ибупрофен', kit: 'mom', ingredient: 'Ибупрофен'),
+        package('c', 'Нурофен', ingredient: 'Ибупрофен'),
+      ]),
+      name: 'Ибупрофен',
+      ingredient: 'Ибупрофен',
+    );
+    expect(result, isA<KitSearchScanned>());
+    final scanned = result as KitSearchScanned;
+    expect(scanned.banner.found, isTrue);
+    expect(scanned.banner.title, 'Уже есть');
+    expect(scanned.banner.text, '2 упаковки в аптечках «Дом» и «Аптечка мамы»');
+    expect(scanned.groups.map((g) => g.title), ['Дом', 'Аптечка мамы · общая']);
+  });
+
+  test('scan: only the same ingredient → «… не нашли»', () {
+    final result = searchKitsForScan(
+      state([
+        package('a', 'Парацетамол', ingredient: 'Парацетамол'),
+        package('b', 'Цефекон Д', kit: 'dacha', ingredient: 'Парацетамол'),
+      ]),
+      name: 'Панадол',
+      ingredient: 'Парацетамол',
+    ) as KitSearchScanned;
+    expect(result.banner.found, isFalse);
+    expect(result.banner.title, '«Панадол» не нашли');
+    expect(
+      result.banner.text,
+      'Есть с тем же действующим веществом: парацетамол',
+    );
+    expect(result.groups, hasLength(2));
+  });
+
+  test('scan: nothing → «Ни в одной аптечке нет»', () {
+    final result = searchKitsForScan(
+      state([package('a', 'Ибупрофен', ingredient: 'Ибупрофен')]),
+      name: 'Аспирин',
+      ingredient: 'Ацетилсалициловая кислота',
+    );
+    expect(
+      (result as KitSearchNothing).text,
+      'Искали «Аспирин» и лекарства с тем же действующим веществом в 4 '
+      'аптечках.',
+    );
   });
 }

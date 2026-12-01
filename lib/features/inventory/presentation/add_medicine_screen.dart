@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:aptechka/app/routes.dart';
 import 'package:aptechka/core/design/design.dart';
 import 'package:aptechka/core/ui/action_group.dart';
@@ -19,6 +21,7 @@ import 'package:aptechka/features/inventory/application/medicine_controller.dart
 import 'package:aptechka/features/inventory/data/drug_catalog_service.dart';
 import 'package:aptechka/features/inventory/data/drug_photo_catalog.dart';
 import 'package:aptechka/features/inventory/domain/app_state.dart';
+import 'package:aptechka/features/inventory/domain/bound_code.dart';
 import 'package:aptechka/features/inventory/domain/drug_catalog_variant.dart';
 import 'package:aptechka/features/inventory/domain/kit_operations.dart';
 import 'package:aptechka/features/inventory/domain/package_form.dart';
@@ -52,6 +55,8 @@ class AddMedicineScreen extends ConsumerStatefulWidget {
     this.catalogGtin,
     this.catalogGtins,
     this.scannedGtin,
+    this.boundCode,
+    this.initialKitId,
     this.initialName,
     this.scannedExpiry,
     this.scanSource,
@@ -77,6 +82,13 @@ class AddMedicineScreen extends ConsumerStatefulWidget {
   final DrugCatalogVariant? initialVariant;
   final List<String>? catalogGtins;
   final String? scannedGtin;
+
+  /// A scanned code the catalog does not know: the drug was then found by
+  /// name. It is saved on the package whatever the drug.
+  final String? boundCode;
+
+  /// The kit to add to («Добавить упаковку» from a card).
+  final String? initialKitId;
   final String? initialName;
 
   @override
@@ -95,6 +107,10 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
   String _unit = '';
   String? _gtin;
 
+  /// The physical package's code that edits of the drug do not drop: a
+  /// code the catalog does not know, or the code of the edited package.
+  late String? _boundCode = widget.boundCode;
+
   /// Pieces in a whole package, when the catalog says so.
   int? _packageSize;
   bool _started = false;
@@ -110,7 +126,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
   DateTime? _openedAt;
   int? _afterOpeningDays;
 
-  String? _kitId;
+  late String? _kitId = widget.initialKitId;
 
   /// `null` until the kit is known: then the first place is suggested.
   String? _place;
@@ -143,9 +159,8 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
   void initState() {
     super.initState();
     if (widget.editId != null) {
-      Medicine? find(AppState state) => state.medicines
-          .where((item) => item.id == widget.editId)
-          .firstOrNull;
+      Medicine? find(AppState state) =>
+          state.medicines.where((item) => item.id == widget.editId).firstOrNull;
       final loaded = ref.read(appControllerProvider).asData?.value;
       if (loaded != null) {
         if (find(loaded) case final package?) _fillFromPackage(package);
@@ -193,22 +208,9 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     _form = package.form;
     _unit = package.unit;
     _gtin = package.gtin;
-    final entryId = package.catalogEntryId;
-    if (entryId != null) {
-      final entry = DrugCatalogEntry(
-        id: entryId,
-        gtin: entryId.startsWith('mdlp:') ? entryId.substring(5) : package.gtin,
-        name: package.name,
-        activeIngredient: package.activeIngredient ?? '',
-        form: package.form,
-        dosage: package.dosage,
-        unit: package.unit,
-        manufacturer: package.manufacturer ?? '',
-        packageDescription: package.packageDescription ?? '',
-        registrationId: package.registrationId ?? '',
-        registrationStatus: package.registrationStatus ?? '',
-        sourceVersion: package.catalogVersion ?? '',
-      );
+    _boundCode = package.gtin;
+    if (package.catalogEntryId != null) {
+      final entry = packageAsCatalogEntry(package);
       _selectedEntry = entry;
       _selectedVariant = DrugCatalogVariant([entry]);
       _name.text = entry.displayName;
@@ -328,14 +330,24 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
       entry = null;
     }
     if (!mounted || revision != _catalogRevision) return;
+    // Not in the catalog: a package saved with this code knows the drug.
+    final state = ref.read(appControllerProvider).asData?.value;
+    final saved = entry != null || state == null
+        ? null
+        : packageWithCode(state, gtin, kitId: _kitId);
     setState(() {
       _gtin = gtin;
       if (entry != null) {
         _fillEntry(entry);
         _gtin = gtin;
       } else {
-        _selectedEntry = null;
-        _selectedVariant = null;
+        _boundCode = gtin;
+        if (saved != null) {
+          _fillEntry(packageAsCatalogEntry(saved));
+        } else {
+          _selectedEntry = null;
+          _selectedVariant = null;
+        }
       }
     });
   }
@@ -556,15 +568,17 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
             quantity: mode == StockMode.count || _countDevice ? _quantity : 1,
             unit: _saveUnit,
             stockLevel: level ? _level : null,
-            tracksStock: mode != StockMode.off || _countDevice,
+            // An own medicine saved without an amount is not counted.
+            tracksStock:
+                (mode != StockMode.off || _countDevice) && !_amountUnknown,
             expiryDate: _expiryChoice == ExpiryChoice.date ? _expiry : null,
             noExpiry: _expiryChoice == ExpiryChoice.none,
             location: place,
-            openedAt: level && _opened ? _openedAt : null,
-            afterOpeningDays: level && _opened ? _afterOpeningDays : null,
-            gtin: _gtin,
+            openedAt: level && _started ? _openedAt : null,
+            afterOpeningDays: level && _started ? _afterOpeningDays : null,
+            gtin: _gtin ?? _boundCode,
             catalogEntryId: matched && _selectedVariant?.isAmbiguous != true
-                ? selected!.id
+                ? savedCatalogEntryId(selected!)
                 : null,
             manufacturer: matched ? catalogValue(selected!.manufacturer) : null,
             packageDescription: matched
@@ -596,7 +610,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
         // batch, the next ones come from the scanner's quick card.
         batch.clear();
         if (id != null) batch.add(id);
-        router.pushReplacement(AppRoutes.scannerBatch);
+        router.pushReplacement(AppRoutes.scannerMore);
         return;
       }
       if (id == null) {
@@ -655,7 +669,10 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
           : sameDrug
           ? original.name
           : _name.text.trim(),
-      activeIngredient: keep((e) => e.activeIngredient, original.activeIngredient),
+      activeIngredient: keep(
+        (e) => e.activeIngredient,
+        original.activeIngredient,
+      ),
       form: _form,
       dosage: _dosage.text.trim(),
       quantity: mode == StockMode.count || _countDevice ? _quantity : 1,
@@ -669,9 +686,9 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
       afterOpeningDays: level
           ? (_opened ? _afterOpeningDays : null)
           : original.afterOpeningDays,
-      gtin: _gtin,
+      gtin: _gtin ?? _boundCode,
       catalogEntryId: matched && _selectedVariant?.isAmbiguous != true
-          ? selected!.id
+          ? savedCatalogEntryId(selected!)
           : null,
       manufacturer: keep((e) => e.manufacturer, original.manufacturer),
       packageDescription: keep(
@@ -685,7 +702,9 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
       ),
       catalogVersion: keep((e) => e.sourceVersion, original.catalogVersion),
       purposes: _purposes,
-      customPurpose: _customPurpose.trim().isEmpty ? null : _customPurpose.trim(),
+      customPurpose: _customPurpose.trim().isEmpty
+          ? null
+          : _customPurpose.trim(),
       notes: _notes.trim().isEmpty ? null : _notes.trim(),
       description: original.description,
       usage: original.usage,
@@ -744,11 +763,11 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                           maxWidth: AppSpacing.maxContentWidth,
                         ),
                         child: ListView(
-                          padding: EdgeInsets.fromLTRB(
+                          padding: const EdgeInsets.fromLTRB(
                             AppSpacing.page,
                             8,
                             AppSpacing.page,
-                            34 + MediaQuery.viewPaddingOf(context).bottom,
+                            24,
                           ),
                           // Keyed, so the name field keeps its state and
                           // focus when a banner or section appears above it.
@@ -768,28 +787,22 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                       ),
                     ),
             ),
+            if (state != null && !_loading && (!_editing || _original != null))
+              _bottomBar(state),
           ],
         ),
       ),
     );
   }
 
+  /// Figma 890:15547 (2026-11-28): Препарат → Срок годности → Упаковка
+  /// (Остаток when editing) → Где лежит → Ещё. The scan banners are gone;
+  /// «Заполните сами» stays for a medicine that is not in the catalog.
   List<(String, Widget)> _sections(AppState state) {
     final errors = _errors;
     final mode = _mode;
     return [
-      if (_editing)
-        ...[]
-      else if (widget.scanSource != null)
-        (
-          'banner',
-          _ScanBanner(
-            fromDataMatrix: widget.scanSource == 'dataMatrix',
-            expiryRead: widget.scannedExpiry != null,
-            onRescan: () => context.pushReplacement(AppRoutes.scanner),
-          ),
-        )
-      else if (_selectedEntry == null)
+      if (!_editing && _selectedEntry == null)
         (
           'banner',
           const StatusBanner(
@@ -801,52 +814,78 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
           ),
         ),
       ('drug', _drugSection(errors)),
+      ('expiry', _expirySection(errors)),
       if (mode == StockMode.off)
         ('stock', _deviceStockSection())
       else if (_editing)
         ('package', _remainderSection())
       else
         ('package', _packageSection()),
-      ('expiry', _expirySection(errors)),
-      if (mode == StockMode.level) ('opening', _openingSection()),
       ('place', _placeSection(state)),
       ('more', _moreSection()),
-      (
-        'actions',
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            AppButton(
-              key: const ValueKey('package-save'),
-              label: _saving
-                  ? 'Сохраняем…'
-                  : _editing
-                  ? 'Сохранить изменения'
-                  : 'Сохранить',
-              onPressed: _saving ? null : () => _save(state),
+    ];
+  }
+
+  /// «bottom bar»: pinned to the bottom on the screen background with a
+  /// line on top — «Сохранить» and «Сохранить и добавить ещё», or
+  /// «Сохранить изменения» and «Убрать из аптечки» when editing.
+  Widget _bottomBar(AppState state) {
+    final palette = context.palette;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: palette.background,
+        border: Border(top: BorderSide(color: palette.divider, width: 0.5)),
+      ),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          AppSpacing.page,
+          12,
+          AppSpacing.page,
+          math.max(34.0, MediaQuery.viewPaddingOf(context).bottom),
+        ),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: AppSpacing.maxContentWidth - 2 * AppSpacing.page,
             ),
-            if (_editing) ...[
-              const SizedBox(height: 8),
-              Center(
-                child: AppTextButton(
-                  label: 'Убрать из аптечки',
-                  color: context.palette.fail,
-                  onPressed: () => context.pop(PackageEditResult.remove),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AppButton(
+                  key: const ValueKey('package-save'),
+                  label: _saving
+                      ? 'Сохраняем…'
+                      : _editing
+                      ? 'Сохранить изменения'
+                      : 'Сохранить',
+                  onPressed: _saving ? null : () => _save(state),
                 ),
-              ),
-            ] else if (!widget.batch) ...[
-              const SizedBox(height: 8),
-              AppButton.secondary(
-                label: 'Сохранить и добавить ещё',
-                onPressed: _saving
-                    ? null
-                    : () => _save(state, addAnother: true),
-              ),
-            ],
-          ],
+                if (_editing || !widget.batch) ...[
+                  const SizedBox(height: 4),
+                  Center(
+                    child: _editing
+                        ? AppTextButton(
+                            label: 'Убрать из аптечки',
+                            color: palette.fail,
+                            onPressed: () =>
+                                context.pop(PackageEditResult.remove),
+                          )
+                        : AppTextButton(
+                            label: 'Сохранить и добавить ещё',
+                            color: palette.brandPrimary,
+                            onPressed: _saving
+                                ? null
+                                : () => _save(state, addAnother: true),
+                          ),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ),
       ),
-    ];
+    );
   }
 
   Widget _drugSection(PackageFormErrors errors) {
@@ -897,9 +936,16 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     );
   }
 
+  /// «Упаковка» (890:15551, 890:16052, 890:16557): «Новая» from the
+  /// catalog is a line «Целая упаковка — 20 таблеток» / «Полный флакон —
+  /// 100 мл»; the counter or the level is only for «Уже начата». A liquid
+  /// that is «Уже начата» is opened: its date and term are here too. An own
+  /// medicine keeps the counter for «Новая»: its size is unknown.
   Widget _packageSection() {
     final size = _packageSize;
     final level = _mode == StockMode.level;
+    final fromCatalog = _selectedEntry != null && !_editingDrug;
+    final whole = fromCatalog && !_started && (level || size != null);
     return FormSection(
       title: 'Упаковка',
       children: [
@@ -911,12 +957,19 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
             if (!_started) {
               _quantity = size ?? _quantity;
               _level = StockLevel.full;
-            } else if (_level == StockLevel.full) {
-              _level = StockLevel.moreThanHalf;
+            } else {
+              if (_level == StockLevel.full) _level = StockLevel.moreThanHalf;
+              if (level) _openedAt ??= DateUtils.dateOnly(DateTime.now());
             }
           }),
         ),
-        if (level)
+        if (whole)
+          FieldCaption(
+            level
+                ? fullContainerLabel(_form, _selectedEntry!)
+                : 'Целая упаковка — ${quantityLabel(size!, _countUnit)}',
+          )
+        else if (level) ...[
           StockLevelBar(
             labels: [for (final item in StockLevel.values) item.label],
             level: _level.index,
@@ -924,10 +977,30 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
             onChanged: (index) => setState(() {
               _level = StockLevel.values[index];
               _started = _level != StockLevel.full;
+              if (_started) _openedAt ??= DateUtils.dateOnly(DateTime.now());
             }),
-          )
-        else
+          ),
+          if (_started) ...[
+            AppSelect(
+              label: 'Дата вскрытия',
+              required: true,
+              value: _openedAt == null ? null : compactDate(_openedAt!),
+              onTap: _pickOpenedAt,
+            ),
+            AppSelect(
+              label: 'Срок после вскрытия',
+              value: _afterOpeningDays == null
+                  ? null
+                  : afterOpeningLabel(_afterOpeningDays!),
+              onTap: _pickAfterOpening,
+            ),
+            const FieldCaption(
+              'Смотрите в инструкции: «после вскрытия хранить не более…»',
+            ),
+          ],
+        ] else
           _counter(
+            title: _started ? 'Осталось' : 'В упаковке',
             caption: size == null
                 ? ''
                 : _started
@@ -964,23 +1037,40 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     );
   }
 
-  Widget _counter({String caption = ''}) => StockCounter(
-    key: const ValueKey('package-quantity'),
-    value: quantityLabel(_quantity, _countUnit),
-    caption: caption,
-    // A saved package may be used up; a new one has at least one.
-    onMinus: _quantity > (_editing ? 0 : 1)
-        ? () => setState(() {
-            _quantity--;
-            _quantityEdited = true;
-            if (_packageSize != null) _started = true;
-          })
-        : null,
-    onPlus: () => setState(() {
-      _quantity++;
-      _quantityEdited = true;
-    }),
-  );
+  /// An own medicine starts without an amount: «Не указано», «−» pale
+  /// (890:16557).
+  bool get _amountUnknown =>
+      !_editing &&
+      _selectedEntry == null &&
+      _packageSize == null &&
+      !_quantityEdited &&
+      _mode == StockMode.count;
+
+  Widget _counter({String caption = '', String title = 'Осталось'}) {
+    final unknown = _amountUnknown;
+    return StockCounter(
+      key: const ValueKey('package-quantity'),
+      title: title,
+      value: unknown ? 'Не указано' : quantityLabel(_quantity, _countUnit),
+      caption: unknown ? '' : caption,
+      // A saved package may be used up; a new one has at least one.
+      onMinus: !unknown && _quantity > (_editing ? 0 : 1)
+          ? () => setState(() {
+              _quantity--;
+              _quantityEdited = true;
+              if (_packageSize != null) _started = true;
+            })
+          : null,
+      onPlus: () => setState(() {
+        if (unknown) {
+          _quantity = 1;
+        } else {
+          _quantity++;
+        }
+        _quantityEdited = true;
+      }),
+    );
+  }
 
   /// «Форма / Без срока годности» (890:16408): devices are not counted.
   Widget _deviceStockSection() => FormSection(
@@ -998,6 +1088,9 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
 
   Widget _expirySection(PackageFormErrors errors) => FormSection(
     title: 'Срок годности',
+    hint: _expiryChoice == ExpiryChoice.date
+        ? 'Напечатан на упаковке: «Годен до» или «Срок годности»'
+        : null,
     children: [
       if (_expiryChoice == ExpiryChoice.date) ...[
         AppSelect(
@@ -1037,42 +1130,6 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     ],
   );
 
-  Widget _openingSection() => FormSection(
-    title: 'Вскрытие',
-    children: [
-      SwitchRow(
-        title: openedSwitchLabel(_form),
-        value: _opened,
-        onChanged: (value) => setState(() {
-          _opened = value;
-          if (value) {
-            _openedAt ??= DateTime.now();
-            _started = true;
-            if (_level == StockLevel.full) _level = StockLevel.moreThanHalf;
-          }
-        }),
-      ),
-      if (_opened) ...[
-        AppSelect(
-          label: 'Дата вскрытия',
-          required: true,
-          value: _openedAt == null ? null : compactDate(_openedAt!),
-          onTap: _pickOpenedAt,
-        ),
-        AppSelect(
-          label: 'Срок после вскрытия',
-          value: _afterOpeningDays == null
-              ? null
-              : afterOpeningLabel(_afterOpeningDays!),
-          onTap: _pickAfterOpening,
-        ),
-        const FieldCaption(
-          'Смотрите в инструкции: «после вскрытия хранить не более…»',
-        ),
-      ],
-    ],
-  );
-
   Widget _placeSection(AppState state) {
     final kitId = _kitId ?? state.selectedPharmacyId;
     final kit = state.kitById(kitId);
@@ -1088,24 +1145,30 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
           value: kit?.name,
           onTap: () => _pickKit(state),
         ),
-        Wrap(
+        // One scrolling ribbon, «+ Новое место» first (2026-11-28).
+        SingleChildScrollView(
           key: const ValueKey('package-location-input'),
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final item in places)
+          scrollDirection: Axis.horizontal,
+          clipBehavior: Clip.none,
+          child: Row(
+            children: [
               AppChip(
-                label: item,
-                icon: item == place ? 'pin-16-white' : 'pin-16-brand',
-                selected: item == place,
-                onTap: () => setState(() => _place = item == place ? '' : item),
+                label: '+ Новое место',
+                selected: false,
+                onTap: () => _addPlace(state, kitId),
               ),
-            AppChip(
-              label: '+ Новое место',
-              selected: false,
-              onTap: () => _addPlace(state, kitId),
-            ),
-          ],
+              for (final item in places) ...[
+                const SizedBox(width: 8),
+                AppChip(
+                  label: item,
+                  icon: item == place ? 'pin-16-white' : 'pin-16-brand',
+                  selected: item == place,
+                  onTap: () =>
+                      setState(() => _place = item == place ? '' : item),
+                ),
+              ],
+            ],
+          ),
         ),
       ],
     );
@@ -1149,35 +1212,4 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
       ],
     );
   }
-}
-
-/// Banner of «DataMatrix — срок считан» (891:16634) and «Штрихкод — срок
-/// укажите сами» (891:16803).
-class _ScanBanner extends StatelessWidget {
-  const _ScanBanner({
-    required this.fromDataMatrix,
-    required this.expiryRead,
-    required this.onRescan,
-  });
-
-  final bool fromDataMatrix;
-  final bool expiryRead;
-  final VoidCallback onRescan;
-
-  @override
-  Widget build(BuildContext context) => fromDataMatrix && expiryRead
-      ? StatusBanner(
-          tone: StatusBannerTone.ok,
-          title: 'Нашли по DataMatrix-коду',
-          text: 'Срок считали с кода. Проверьте и укажите, где лежит',
-          actionLabel: 'Сканировать заново',
-          onAction: onRescan,
-        )
-      : const StatusBanner(
-          tone: StatusBannerTone.warning,
-          title: 'Срок укажите сами',
-          text:
-              'Обычный штрихкод знает только препарат. Срок найдите на '
-              'упаковке: «Годен до» или «EXP»',
-        );
 }

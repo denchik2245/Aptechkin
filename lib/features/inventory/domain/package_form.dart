@@ -1,3 +1,4 @@
+import 'package:aptechka/features/inventory/domain/drug_catalog_entry.dart';
 import 'package:aptechka/core/utils/russian_count.dart';
 
 /// How «stock control» (874:12559) counts a package: pieces, an
@@ -164,3 +165,20 @@ PackageFormErrors validatePackageForm({
       ? 'Укажите срок или выберите «Укажу позже»'
       : null,
 );
+
+/// «Полный флакон — 100 мл», «Полный тюбик — 30 г» (890:15877): the volume
+/// from the catalog's package description, when it has one.
+String fullContainerLabel(String form, DrugCatalogEntry entry) {
+  final container = containerFor(form);
+  final match = RegExp(
+    r'(\d+(?:[.,]\d+)?)\s*(мл|г)\b',
+    caseSensitive: false,
+  ).firstMatch(entry.packageDescription);
+  final head = 'Полный $container';
+  if (match == null) return head;
+  final amount = match
+      .group(1)!
+      .replaceAll('.', ',')
+      .replaceFirst(RegExp(r',0+$'), '');
+  return '$head — $amount ${match.group(2)!.toLowerCase()}';
+}

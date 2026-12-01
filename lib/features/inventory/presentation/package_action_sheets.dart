@@ -2,6 +2,7 @@ import 'package:aptechka/core/design/design.dart';
 import 'package:aptechka/core/ui/app_button.dart';
 import 'package:aptechka/core/ui/app_select.dart';
 import 'package:aptechka/core/ui/app_sheet.dart';
+import 'package:aptechka/core/ui/flat_wheel.dart';
 import 'package:aptechka/core/ui/radio_card.dart';
 import 'package:aptechka/core/utils/date_labels.dart';
 import 'package:aptechka/core/utils/drug_text.dart';
@@ -13,8 +14,9 @@ import 'package:aptechka/features/medicines/domain/stock_level.dart';
 import 'package:flutter/material.dart';
 
 /// Sheets of the Figma «Карточка лекарства / 5 · Действия» (875:12470).
-/// The count stepper and «Перенести упаковку» live in `inventory_sheets.dart`
-/// (`showStockSheet` / `showMoveSheet` with `fromCard: true`).
+/// «Сколько осталось?» for counted packages and «Перенести …» are shared
+/// with the list: `showStockSheet` / `showMoveSheet` in
+/// `inventory_sheets.dart`.
 
 /// «Сколько осталось?» for packages tracked by level (880:14928).
 Future<StockLevel?> showLevelSheet(BuildContext context, Medicine package) =>
@@ -42,7 +44,8 @@ class _LevelPickerState extends State<_LevelPicker> {
     final contents = readableDrugText(package.packageDescription ?? '');
     final name = [
       readableDrugName(package.name),
-      if (contents.isNotEmpty) contents[0].toLowerCase() + contents.substring(1),
+      if (contents.isNotEmpty)
+        contents[0].toLowerCase() + contents.substring(1),
     ].join(' · ');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -99,12 +102,10 @@ class _OpenEditorState extends State<_OpenEditor> {
   late int? _days = widget.package.afterOpeningDays;
 
   Future<void> _pickDate() async {
-    final date = await showDatePicker(
-      context: context,
-      initialDate: _otherDate ?? _today.subtract(const Duration(days: 1)),
-      firstDate: DateTime(_today.year - 10),
-      lastDate: _today,
-      helpText: 'Дата вскрытия',
+    final date = await showOpenDateSheet(
+      context,
+      widget.package,
+      current: _otherDate ?? _today.subtract(const Duration(days: 1)),
     );
     if (date == null || !mounted) return;
     setState(() {
@@ -167,6 +168,81 @@ class _OpenEditorState extends State<_OpenEditor> {
                   openedAt: openedAt,
                   days: _days,
                 )),
+        ),
+      ],
+    );
+  }
+}
+
+/// «Дата вскрытия» (1717:25211): day · month wheels over the last 12
+/// months, like «Срок годности» (894:17618).
+Future<DateTime?> showOpenDateSheet(
+  BuildContext context,
+  Medicine package, {
+  DateTime? current,
+}) => showAppSheet<DateTime>(
+  context: context,
+  title: 'Дата вскрытия',
+  subtitle:
+      '${readableDrugName(package.name)}. Не помните точно — укажите примерно',
+  builder: (_) => _OpenDatePicker(current: current),
+);
+
+class _OpenDatePicker extends StatefulWidget {
+  const _OpenDatePicker({this.current});
+  final DateTime? current;
+
+  @override
+  State<_OpenDatePicker> createState() => _OpenDatePickerState();
+}
+
+class _OpenDatePickerState extends State<_OpenDatePicker> {
+  final _today = DateUtils.dateOnly(DateTime.now());
+  late final _months = openingMonths(_today);
+  late int _month = _initialMonth();
+  late int _day = (widget.current ?? _today).day;
+
+  int _initialMonth() {
+    final current = widget.current;
+    if (current == null) return _months.length - 1;
+    final index = _months.indexWhere(
+      (m) => m.year == current.year && m.month == current.month,
+    );
+    return index < 0 ? _months.length - 1 : index;
+  }
+
+  int get _days => openingDays(_months[_month], _today);
+
+  @override
+  Widget build(BuildContext context) {
+    final month = _months[_month];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        WheelPair(
+          left: FlatWheel(
+            count: _days,
+            initial: (_day - 1).clamp(0, _days - 1),
+            label: (i) => '${i + 1}',
+            onChanged: (i) => _day = i + 1,
+          ),
+          right: FlatWheel(
+            count: _months.length,
+            initial: _month,
+            label: (i) {
+              final name = monthGenitive(_months[i]);
+              return name[0].toUpperCase() + name.substring(1);
+            },
+            onChanged: (i) => setState(() => _month = i),
+          ),
+        ),
+        const SizedBox(height: 16),
+        AppButton(
+          label: 'Готово',
+          onPressed: () => Navigator.pop(
+            context,
+            DateTime(month.year, month.month, _day.clamp(1, _days)),
+          ),
         ),
       ],
     );

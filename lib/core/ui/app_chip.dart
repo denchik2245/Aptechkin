@@ -12,8 +12,12 @@ class AppChip extends StatelessWidget {
     this.icon,
     this.tintIcon = false,
     this.whiteWhenSelected = false,
+    this.count,
     super.key,
   });
+
+  /// A grey number after the label: «Таблетки 61» (893:17423).
+  final String? count;
 
   final String label;
   final bool selected;
@@ -35,16 +39,18 @@ class AppChip extends StatelessWidget {
       selected: selected,
       child: Material(
         color: selected ? palette.surfaceChoice : palette.surfaceCard,
+        // The selected chip keeps an invisible border, so both states are
+        // the same height (2026-11-28).
         shape: StadiumBorder(
-          side: selected
-              ? BorderSide.none
-              : BorderSide(color: palette.divider),
+          side: BorderSide(
+            color: selected ? Colors.transparent : palette.divider,
+          ),
         ),
         child: InkWell(
           customBorder: const StadiumBorder(),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 16, 10),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -72,6 +78,17 @@ class AppChip extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (count != null) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    count!,
+                    style: AppTypography.labelLarge.copyWith(
+                      color: selected
+                          ? palette.textOnAccent.withValues(alpha: 0.6)
+                          : palette.textSecondary,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

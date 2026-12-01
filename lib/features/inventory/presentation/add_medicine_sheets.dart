@@ -1,14 +1,15 @@
-import 'package:aptechka/core/design/design.dart';
 import 'package:aptechka/core/ui/app_button.dart';
 import 'package:aptechka/core/ui/app_chip.dart';
 import 'package:aptechka/core/ui/app_field.dart';
 import 'package:aptechka/core/ui/app_sheet.dart';
+import 'package:aptechka/core/ui/flat_wheel.dart';
 import 'package:aptechka/core/ui/form_section.dart';
 import 'package:aptechka/core/ui/radio_card.dart';
 import 'package:aptechka/core/ui/radio_row.dart';
 import 'package:aptechka/core/utils/russian_count.dart';
 import 'package:aptechka/features/inventory/domain/app_state.dart';
 import 'package:aptechka/features/inventory/domain/package_form.dart';
+import 'package:aptechka/features/inventory/domain/pharmacy.dart';
 import 'package:aptechka/features/medicines/domain/medicine_purpose.dart';
 import 'package:flutter/material.dart';
 
@@ -53,7 +54,7 @@ Future<DateTime?> showExpirySheet(BuildContext context, {DateTime? current}) {
   return showAppSheet<DateTime>(
     context: context,
     title: 'Срок годности',
-    subtitle: 'На упаковке он подписан «Годен до» или EXP',
+    subtitle: 'Напечатан на упаковке: «Годен до» или «Срок годности»',
     builder: (_) =>
         _MonthYearPicker(initial: initial, firstYear: firstYear, years: 21),
   );
@@ -81,43 +82,21 @@ class _MonthYearPickerState extends State<_MonthYearPicker> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SizedBox(
-          height: 200,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Container(
-                height: 40,
-                decoration: BoxDecoration(
-                  color: palette.surfaceCard,
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                ),
-              ),
-              Row(
-                children: [
-                  Expanded(
-                    child: _FlatWheel(
-                      count: 12,
-                      initial: _month - 1,
-                      label: (i) => monthName(i + 1),
-                      onChanged: (i) => _month = i + 1,
-                    ),
-                  ),
-                  Expanded(
-                    child: _FlatWheel(
-                      count: widget.years,
-                      initial: _year - widget.firstYear,
-                      label: (i) => '${widget.firstYear + i}',
-                      onChanged: (i) => _year = widget.firstYear + i,
-                    ),
-                  ),
-                ],
-              ),
-            ],
+        WheelPair(
+          left: FlatWheel(
+            count: 12,
+            initial: _month - 1,
+            label: (i) => monthName(i + 1),
+            onChanged: (i) => _month = i + 1,
+          ),
+          right: FlatWheel(
+            count: widget.years,
+            initial: _year - widget.firstYear,
+            label: (i) => '${widget.firstYear + i}',
+            onChanged: (i) => _year = widget.firstYear + i,
           ),
         ),
         const SizedBox(height: 16),
@@ -130,126 +109,12 @@ class _MonthYearPickerState extends State<_MonthYearPicker> {
   }
 }
 
-/// Figma «Wheel» (894:17670): a flat list of 40 pt rows that snaps to the
-/// row on the white plate. The selected row is Body/Large, the next ones
-/// Body/Medium at 60 % and 30 %. A tap on a row selects it.
-class _FlatWheel extends StatefulWidget {
-  const _FlatWheel({
-    required this.count,
-    required this.initial,
-    required this.label,
-    required this.onChanged,
-  });
-  final int count;
-  final int initial;
-  final String Function(int) label;
-  final ValueChanged<int> onChanged;
-
-  @override
-  State<_FlatWheel> createState() => _FlatWheelState();
-}
-
-class _FlatWheelState extends State<_FlatWheel> {
-  static const _extent = 40.0;
-  late int _selected = widget.initial;
-  late final _scroll = ScrollController(
-    initialScrollOffset: widget.initial * _extent,
-  );
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  void _select(int index) {
-    if (index == _selected) return;
-    setState(() => _selected = index);
-    widget.onChanged(index);
-  }
-
-  void _snap() {
-    final target = _selected * _extent;
-    if (!_scroll.hasClients || (_scroll.offset - target).abs() < 0.5) return;
-    // After the current gesture settles.
-    Future.microtask(() {
-      if (!mounted || !_scroll.hasClients) return;
-      _scroll.animateTo(
-        target,
-        duration: const Duration(milliseconds: 150),
-        curve: Curves.easeOut,
-      );
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return NotificationListener<ScrollNotification>(
-      onNotification: (notification) {
-        if (notification is ScrollUpdateNotification) {
-          _select(
-            (_scroll.offset / _extent).round().clamp(0, widget.count - 1),
-          );
-        } else if (notification is ScrollEndNotification) {
-          _snap();
-        }
-        return false;
-      },
-      child: ListView.builder(
-        controller: _scroll,
-        padding: const EdgeInsets.symmetric(vertical: _extent * 2),
-        itemExtent: _extent,
-        itemCount: widget.count,
-        itemBuilder: (context, i) {
-          final distance = (i - _selected).abs();
-          final text = widget.label(i);
-          return Semantics(
-            button: true,
-            selected: distance == 0,
-            label: text,
-            excludeSemantics: true,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () {
-                _select(i);
-                _scroll.animateTo(
-                  i * _extent,
-                  duration: const Duration(milliseconds: 150),
-                  curve: Curves.easeOut,
-                );
-              },
-              child: Center(
-                child: distance == 0
-                    ? Text(
-                        text,
-                        style: AppTypography.bodyLarge.copyWith(
-                          color: palette.textPrimary,
-                        ),
-                      )
-                    : Opacity(
-                        opacity: distance == 1 ? 0.6 : 0.3,
-                        child: Text(
-                          text,
-                          style: AppTypography.bodyMedium.copyWith(
-                            color: palette.textSecondary,
-                          ),
-                        ),
-                      ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
 /// Result of [showAfterOpeningSheet]: `days == null` is «Не знаю — не
 /// учитывать».
 typedef AfterOpeningPick = ({int? days});
 
-/// «Выбор / Срок после вскрытия» (894:17748).
+/// «Выбор / Срок после вскрытия» (894:17748): a tap on a chip chooses, no
+/// «Готово».
 Future<AfterOpeningPick?> showAfterOpeningSheet(
   BuildContext context, {
   int? current,
@@ -257,22 +122,7 @@ Future<AfterOpeningPick?> showAfterOpeningSheet(
   context: context,
   title: 'Срок после вскрытия',
   subtitle: 'Срок указан в инструкции, в разделе «Условия хранения»',
-  builder: (_) => _AfterOpeningPicker(current: current),
-);
-
-class _AfterOpeningPicker extends StatefulWidget {
-  const _AfterOpeningPicker({this.current});
-  final int? current;
-
-  @override
-  State<_AfterOpeningPicker> createState() => _AfterOpeningPickerState();
-}
-
-class _AfterOpeningPickerState extends State<_AfterOpeningPicker> {
-  late int? _days = widget.current;
-
-  @override
-  Widget build(BuildContext context) => Column(
+  builder: (sheetContext) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       Wrap(
@@ -282,32 +132,25 @@ class _AfterOpeningPickerState extends State<_AfterOpeningPicker> {
           for (final days in afterOpeningOptions)
             AppChip(
               label: afterOpeningLabel(days),
-              selected: _days == days,
-              onTap: () => setState(() => _days = days),
+              selected: current == days,
+              onTap: () => Navigator.pop(sheetContext, (days: days)),
             ),
         ],
       ),
-      const SizedBox(height: 16),
+      const SizedBox(height: 20),
       Align(
         alignment: Alignment.centerLeft,
         child: AppLinkButton(
           label: 'Не знаю — не учитывать',
-          onPressed: () => Navigator.pop(context, (days: null)),
+          onPressed: () => Navigator.pop(sheetContext, (days: null)),
         ),
       ),
-      const SizedBox(height: 8),
-      AppButton(
-        label: 'Готово',
-        onPressed: _days == null
-            ? null
-            : () => Navigator.pop(context, (days: _days)),
-      ),
     ],
-  );
-}
+  ),
+);
 
-/// «Выбор / Аптечка» (894:17833): only kits the user can edit; the choice
-/// is confirmed by «Готово».
+/// «Выбор / Аптечка» (894:17833): only kits the user can edit (no «Только
+/// просмотр»); a tap on a card chooses, no «Готово».
 Future<String?> showKitPickerSheet(
   BuildContext context, {
   required AppState state,
@@ -315,50 +158,30 @@ Future<String?> showKitPickerSheet(
 }) => showAppSheet<String>(
   context: context,
   title: 'В какую аптечку',
-  builder: (_) => _KitPicker(state: state, current: current),
-);
-
-class _KitPicker extends StatefulWidget {
-  const _KitPicker({required this.state, required this.current});
-  final AppState state;
-  final String current;
-
-  @override
-  State<_KitPicker> createState() => _KitPickerState();
-}
-
-class _KitPickerState extends State<_KitPicker> {
-  late String _kitId = widget.current;
-
-  @override
-  Widget build(BuildContext context) {
-    final state = widget.state;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final kit in state.pharmacies.where((kit) => kit.canEdit)) ...[
-          RadioCard(
-            title: kit.name,
-            subtitle:
-                kit.accessLabel ??
-                russianCount(
-                  state.medicinesIn(kit.id).length,
-                  'лекарство',
-                  'лекарства',
-                  'лекарств',
-                ),
-            selected: kit.id == _kitId,
-            onTap: () => setState(() => _kitId = kit.id),
-          ),
-          const SizedBox(height: 8),
-        ],
-        AppButton(
-          label: 'Готово',
-          onPressed: () => Navigator.pop(context, _kitId),
+  builder: (sheetContext) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final (i, kit)
+          in state.pharmacies.where((kit) => kit.canEdit).indexed) ...[
+        if (i > 0) const SizedBox(height: 8),
+        RadioCard(
+          title: kit.name,
+          subtitle: kitPickerSubtitle(kit, state.medicinesIn(kit.id).length),
+          selected: kit.id == current,
+          onTap: () => Navigator.pop(sheetContext, kit.id),
         ),
       ],
-    );
-  }
+    ],
+  ),
+);
+
+/// Second line of a kit in «В какую аптечку» (894:17833): «14 лекарств»,
+/// «Общая · 14 лекарств» for an own shared kit, «Общая · владелец Ольга»
+/// for someone else's.
+String kitPickerSubtitle(Pharmacy kit, int medicines) {
+  final count = russianCount(medicines, 'лекарство', 'лекарства', 'лекарств');
+  if (!kit.isOwn) return kit.accessLabel ?? count;
+  return kit.isShared ? 'Общая · $count' : count;
 }
 
 /// Result of [showPurposeSheet]: the chosen marks and «Свой вариант».
@@ -404,7 +227,7 @@ class _PurposePickerState extends State<_PurposePicker> {
         spacing: 8,
         runSpacing: 8,
         children: [
-          for (final purpose in MedicinePurpose.values)
+          for (final purpose in MedicinePurpose.picker)
             AppChip(
               label: purpose.label,
               icon: purpose.chipIcon,
@@ -474,7 +297,9 @@ class _NoteEditorState extends State<_NoteEditor> {
         maxLength: 300,
         maxLines: 5,
       ),
-      const SizedBox(height: 12),
+      const SizedBox(height: 8),
+      const FieldCaption('Будет видна в карточке упаковки'),
+      const SizedBox(height: 8),
       AppButton(
         label: 'Сохранить',
         onPressed: () => Navigator.pop(context, _text.text.trim()),

@@ -6,6 +6,7 @@ import 'package:aptechka/core/ui/app_button.dart';
 import 'package:aptechka/core/ui/app_sheet.dart';
 import 'package:aptechka/core/ui/search_field.dart';
 import 'package:aptechka/core/ui/radio_card.dart';
+import 'package:aptechka/core/ui/status_banner.dart';
 import 'package:aptechka/core/utils/russian_count.dart';
 import 'package:aptechka/core/widgets/design_icon.dart';
 import 'package:aptechka/features/home/presentation/widgets/kit_icon_view.dart';
@@ -286,20 +287,33 @@ class _IconPickerState extends State<_IconPicker> {
             ),
           ),
           const SizedBox(height: 8),
-          Row(
-            children: [
-              for (var i = 0; i < 6; i++) ...[
-                if (i > 0) const Spacer(),
-                if (i < icons.length)
-                  _IconTile(
-                    icon: icons[i],
-                    selected: icons[i] == _selected,
-                    onTap: () => setState(() => _selected = icons[i]),
-                  )
-                else
-                  const SizedBox(width: 52),
-              ],
-            ],
+          // Figma 844:10306: each group is a row of 50 pt tiles, step 8,
+          // scrolling to the right past the screen edge.
+          LayoutBuilder(
+            builder: (context, constraints) => OverflowBox(
+              alignment: Alignment.centerLeft,
+              minWidth: constraints.maxWidth + AppSpacing.page,
+              maxWidth: constraints.maxWidth + AppSpacing.page,
+              child: SizedBox(
+                height: 50,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.only(right: AppSpacing.page),
+                  child: Row(
+                    children: [
+                      for (final (i, icon) in icons.indexed) ...[
+                        if (i > 0) const SizedBox(width: 8),
+                        _IconTile(
+                          icon: icon,
+                          selected: icon == _selected,
+                          onTap: () => setState(() => _selected = icon),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ),
         ],
         const SizedBox(height: 20),
@@ -335,8 +349,8 @@ class _IconTile extends StatelessWidget {
       child: GestureDetector(
         onTap: onTap,
         child: Container(
-          width: 52,
-          height: 52,
+          width: 50,
+          height: 50,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: palette.surfaceCard,
@@ -352,18 +366,19 @@ class _IconTile extends StatelessWidget {
   }
 }
 
-/// Result of the «Удалить «Дача»?» sheet: move target or `null` = delete.
-typedef KitDeletion = ({String? moveTo});
+/// Result of the «Удалить аптечку «Дача»?» sheet: move target, a new kit to
+/// create first, or both `null` = delete with the medicines.
+typedef KitDeletion = ({String? moveTo, bool createNew});
 
-/// «Удалить аптечку с лекарствами» (832:6843) and «… вместе с
-/// лекарствами» (844:10540).
+/// «Удалить аптечку с лекарствами» (832:6843), «… вместе с лекарствами»
+/// (844:10540) and «Удалить единственную аптечку» (1377:18707).
 Future<KitDeletion?> showDeleteKitSheet(
   BuildContext context, {
   required AppState state,
   required Pharmacy kit,
 }) => showAppSheet<KitDeletion>(
   context: context,
-  title: 'Удалить «${kit.name}»?',
+  title: 'Удалить аптечку «${kit.name}»?',
   builder: (_) => _DeleteKit(state: state, kit: kit),
 );
 
@@ -381,31 +396,14 @@ class _DeleteKitState extends State<_DeleteKit> {
       .where((item) => item.id != widget.kit.id && item.canEdit)
       .toList();
   late String? _target = _targets.firstOrNull?.id;
-  late bool _move = _targets.isNotEmpty;
+  bool _move = true;
 
   Future<void> _chooseTarget() async {
-    final picked = await showAppSheet<String>(
-      context: context,
-      title: 'Куда перенести',
-      builder: (sheetContext) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final (i, kit) in _targets.indexed) ...[
-            if (i > 0) const SizedBox(height: 8),
-            RadioCard(
-              title: kit.name,
-              subtitle: russianCount(
-                widget.state.medicinesIn(kit.id).length,
-                'лекарство',
-                'лекарства',
-                'лекарств',
-              ),
-              selected: kit.id == _target,
-              onTap: () => Navigator.pop(sheetContext, kit.id),
-            ),
-          ],
-        ],
-      ),
+    final picked = await showMoveTargetSheet(
+      context,
+      state: widget.state,
+      exceptId: widget.kit.id,
+      selected: _target,
     );
     if (picked != null) setState(() => _target = picked);
   }
@@ -416,47 +414,160 @@ class _DeleteKitState extends State<_DeleteKit> {
     final count = widget.state.medicinesIn(widget.kit.id).length;
     final medicines = russianCount(count, 'лекарство', 'лекарства', 'лекарств');
     final targetName = widget.state.kitById(_target ?? '')?.name ?? '';
+    final onlyKit = _targets.isEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'В аптечке $medicines. Что с ними сделать?',
+          onlyKit
+              ? 'В аптечке $medicines. Других аптечек нет — что с ними сделать?'
+              : 'В аптечке $medicines. Что с ними сделать?',
           style: AppTypography.paragraph.copyWith(color: palette.textSecondary),
         ),
-        if (_targets.isNotEmpty) ...[
+        // «Удалить общую аптечку» (1377:18492).
+        if (widget.kit.isOwn && widget.kit.isShared) ...[
           const SizedBox(height: 12),
+          const StatusBanner(
+            tone: StatusBannerTone.warning,
+            title: 'Аптечка общая',
+            text: 'Участники потеряют к ней доступ',
+          ),
+        ],
+        const SizedBox(height: 12),
+        if (onlyKit)
+          RadioCard(
+            title: 'Перенести в новую аптечку',
+            subtitle:
+                'Сначала создадим аптечку, потом перенесём лекарства со '
+                'сроками и остатками',
+            selected: _move,
+            onTap: () => setState(() => _move = true),
+          )
+        else
           RadioCard(
             title: 'Перенести в другую аптечку',
             subtitle: 'Лекарства сохранятся вместе со сроками и остатками',
             selected: _move,
             onTap: () => setState(() => _move = true),
-            extra: ChoiceRow(
-              label: 'Куда',
-              value: targetName,
-              onTap: _chooseTarget,
-            ),
+            extra: _move
+                ? ChoiceRow(
+                    label: 'Куда',
+                    value: targetName,
+                    onTap: _chooseTarget,
+                  )
+                : null,
           ),
-        ],
         const SizedBox(height: 12),
         RadioCard(
           title: 'Удалить вместе с лекарствами',
-          subtitle: '$medicines удалятся, восстановить будет нельзя',
+          subtitle: '$medicines удалятся вместе с аптечкой',
           selected: !_move,
           onTap: () => setState(() => _move = false),
         ),
         const SizedBox(height: 12),
-        _move
-            ? AppButton(
-                label: 'Перенести и удалить аптечку',
-                onPressed: () => Navigator.pop<KitDeletion>(context, (
-                  moveTo: _target,
-                )),
-              )
-            : AppButton.destructive(
-                label: 'Удалить аптечку и лекарства',
-                onPressed: () =>
-                    Navigator.pop<KitDeletion>(context, (moveTo: null)),
-              ),
+        if (!_move)
+          AppButton.destructive(
+            label: 'Удалить аптечку и лекарства',
+            onPressed: () => Navigator.pop<KitDeletion>(context, (
+              moveTo: null,
+              createNew: false,
+            )),
+          )
+        else if (onlyKit)
+          AppButton(
+            label: 'Создать аптечку и перенести',
+            onPressed: () => Navigator.pop<KitDeletion>(context, (
+              moveTo: null,
+              createNew: true,
+            )),
+          )
+        else
+          AppButton(
+            label: 'Перенести и удалить аптечку',
+            onPressed: () => Navigator.pop<KitDeletion>(context, (
+              moveTo: _target,
+              createNew: false,
+            )),
+          ),
+      ],
+    );
+  }
+}
+
+/// «Аптечки / Удалить — куда перенести» (1398:18749): kits the user can
+/// change, with a note about the view-only ones. Returns the chosen kit id.
+Future<String?> showMoveTargetSheet(
+  BuildContext context, {
+  required AppState state,
+  required String exceptId,
+  String? selected,
+}) => showAppSheet<String>(
+  context: context,
+  title: 'Куда перенести',
+  builder: (_) =>
+      _MoveTarget(state: state, exceptId: exceptId, selected: selected),
+);
+
+class _MoveTarget extends StatefulWidget {
+  const _MoveTarget({
+    required this.state,
+    required this.exceptId,
+    this.selected,
+  });
+  final AppState state;
+  final String exceptId;
+  final String? selected;
+
+  @override
+  State<_MoveTarget> createState() => _MoveTargetState();
+}
+
+class _MoveTargetState extends State<_MoveTarget> {
+  late final _others = widget.state.pharmacies
+      .where((item) => item.id != widget.exceptId)
+      .toList();
+  late final _targets = _others.where((item) => item.canEdit).toList();
+  late String? _selected = widget.selected ?? _targets.firstOrNull?.id;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final viewOnly = _others.where((item) => !item.canEdit).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (i, kit) in _targets.indexed) ...[
+          if (i > 0) const SizedBox(height: 8),
+          RadioCard(
+            title: kit.name,
+            subtitle:
+                kit.accessLabel ??
+                russianCount(
+                  widget.state.medicinesIn(kit.id).length,
+                  'лекарство',
+                  'лекарства',
+                  'лекарств',
+                ),
+            selected: kit.id == _selected,
+            onTap: () => setState(() => _selected = kit.id),
+          ),
+        ],
+        for (final kit in viewOnly) ...[
+          const SizedBox(height: 12),
+          Text(
+            'В аптечку «${kit.name}» перенести нельзя: у вас только просмотр',
+            style: AppTypography.bodySmall.copyWith(
+              color: palette.textSecondary,
+            ),
+          ),
+        ],
+        const SizedBox(height: 16),
+        AppButton(
+          label: 'Готово',
+          onPressed: _selected == null
+              ? null
+              : () => Navigator.pop(context, _selected),
+        ),
       ],
     );
   }
@@ -473,25 +584,36 @@ Future<bool> deleteKitFlow(
 ) async {
   final count = state.medicinesIn(kit.id).length;
   String? moveTo;
+  String? newKitName;
   if (count == 0) {
     final confirmed = await showAppAlert(
       context: context,
       title: 'Удалить аптечку «${kit.name}»?',
-      message: 'В ней нет лекарств. Это действие нельзя отменить.',
+      message: 'В ней нет лекарств.',
       confirmLabel: 'Удалить',
     );
     if (!confirmed) return false;
   } else {
     final choice = await showDeleteKitSheet(context, state: state, kit: kit);
-    if (choice == null) return false;
+    if (choice == null || !context.mounted) return false;
     moveTo = choice.moveTo;
+    if (choice.createNew) {
+      // 1377:18707: the only kit — create the new one first.
+      final draft = await showKitEditorSheet(context, state: state);
+      if (draft == null || !context.mounted) return false;
+      moveTo = await controller.createPharmacy(draft.name, icon: draft.icon);
+      newKitName = draft.name.trim();
+      if (!context.mounted) return false;
+    }
   }
   final snapshot = await controller.deletePharmacy(kit.id, moveTo: moveTo);
   if (!context.mounted) return true;
   final medicines = russianCount(count, 'лекарство', 'лекарства', 'лекарств');
-  final target = moveTo == null ? null : state.kitById(moveTo)?.name;
-  final moved =
-      count % 10 == 1 && count % 100 != 11 ? 'перенесено' : 'перенесены';
+  final target =
+      newKitName ?? (moveTo == null ? null : state.kitById(moveTo)?.name);
+  final moved = count % 10 == 1 && count % 100 != 11
+      ? 'перенесено'
+      : 'перенесены';
   showAppToast(
     context,
     count == 0
@@ -499,6 +621,33 @@ Future<bool> deleteKitFlow(
         : target != null
         ? 'Аптечка «${kit.name}» удалена, $medicines $moved в «$target»'
         : 'Аптечка «${kit.name}» удалена вместе с лекарствами',
+    actionLabel: 'Отменить',
+    onAction: () => controller.restoreSnapshot(snapshot),
+  );
+  return true;
+}
+
+/// «Выйти из чужой аптечки» (1377:18295) and the toast «Вы вышли …»
+/// (1398:18595). Returns true when the user left the kit.
+Future<bool> leaveKitFlow(
+  BuildContext context,
+  AppController controller,
+  Pharmacy kit,
+) async {
+  final confirmed = await showAppAlert(
+    context: context,
+    title: 'Выйти из аптечки «${kit.name}»?',
+    message:
+        'Аптечка останется у ${ownerGenitive(kit.ownerLabel)}. Вернуться '
+        'можно, если ${kit.ownerLabel} пригласит вас снова.',
+    confirmLabel: 'Выйти',
+  );
+  if (!confirmed || !context.mounted) return false;
+  final snapshot = await controller.leavePharmacy(kit.id);
+  if (!context.mounted) return true;
+  showAppToast(
+    context,
+    'Вы вышли из аптечки «${kit.name}»',
     actionLabel: 'Отменить',
     onAction: () => controller.restoreSnapshot(snapshot),
   );

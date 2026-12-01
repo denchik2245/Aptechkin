@@ -12,6 +12,7 @@ class EmptyStateCard extends StatelessWidget {
     this.text = '',
     this.buttonLabel,
     this.onPressed,
+    this.secondaryButton = false,
     this.imageZoom = 1,
     super.key,
   });
@@ -22,6 +23,9 @@ class EmptyStateCard extends StatelessWidget {
   final String text;
   final String? buttonLabel;
   final VoidCallback? onPressed;
+
+  /// A grey button, e.g. «Сбросить фильтры» (1503:22808).
+  final bool secondaryButton;
 
   /// Some Figma fills crop the picture (e.g. 111.46 % for image 58).
   final double imageZoom;
@@ -61,7 +65,9 @@ class EmptyStateCard extends StatelessWidget {
                 ],
                 if (buttonLabel case final label?) ...[
                   const SizedBox(height: 24),
-                  AppButton(label: label, onPressed: onPressed),
+                  secondaryButton
+                      ? AppButton.secondary(label: label, onPressed: onPressed)
+                      : AppButton(label: label, onPressed: onPressed),
                 ],
               ],
             ),

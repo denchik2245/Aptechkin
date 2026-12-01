@@ -52,6 +52,7 @@ lib/
 - Данные меняются → `touchKit(kitId, now)`, чтобы обновлялось «Проверено …».
 - **Тексты для чисел** склоняются по-русски (`russianCount`, `amountLabel`, `checkedAgoLabel`).
 - **Доступность**: у кнопок-иконок `Semantics`/tooltip, крупный шрифт не должен ломать вёрстку (тесты гоняют textScale 1.3 и узкий экран 320).
+- Первый запуск — пустая аптечка «Дом». Виджет-тесты работают на прежних демо-данных: `SharedPreferences.setMockInitialValues(demoPreferences())` из `test/support/demo_state.dart`.
 - Устройство-зависимые флаги (онбординг, запрос уведомлений, пояснение камеры) — в `OnboardingStore`, а не в `AppState`. В тестах `OnboardingStore.load()` не вызывается, поэтому онбординг не мешает.
 
 ### Компоненты `core/ui` (соответствие Figma)
@@ -70,7 +71,11 @@ lib/
 | search field | `AppSearchField` |
 | синяя текстовая ссылка («Нет в справочнике? Заполнить вручную») | `AppLinkButton` |
 | catalog item (list) | `features/inventory/presentation/widgets/catalog_item.dart` (`CatalogListItem`) |
-| status banner (warning/fail/info/ok) | `StatusBanner` |
+| status banner (warning/fail/info/ok, стрелка, крестик) | `StatusBanner` (`showArrow`, `onClose`) |
+| filter chip | `AppFilterChip` (`core/ui/filter_chip.dart`) |
+| info row | `InfoRow` (`core/ui/info_row.dart`) |
+| эффекты `shadow / soft · strong · lifted · control · segment` | `AppShadows.soft(palette)` и т. д. (`core/design/app_shadows.dart`) |
+| иконка приложения (в `push` и «О приложении») | `AppIconImage` (`core/widgets/app_icon_image.dart`, `assets/brand/app-icon.png`) |
 | settings row / settings divider / группа, секция настроек | `SettingsRow`, `SettingsGroup` (`.icons`), `SettingsSection`, `SettingsCard`, `SettingsIconTile` (`core/ui/settings_list.dart`) |
 | field (empty / filled / error) | `AppField` (`placeholderWhenEmpty`, `required`, `error`) |
 | Expiration date | `ExpirySummary` |
@@ -81,6 +86,7 @@ lib/
 | пустое состояние с картинкой | `EmptyStateCard` |
 | select | `AppSelect` |
 | segmented | `AppSegmented` |
+| Wheel (барабаны «Срок годности», «Дата вскрытия») | `FlatWheel`, `WheelPair` (`core/ui/flat_wheel.dart`) |
 | switch row | `SwitchRow` |
 | stock control (count / level / off) | `StockCounter`, `StockLevelBar`, `StockOffCard` |
 | how to use / заметка, specs | `InfoCard`, `SpecsCard` |
@@ -89,6 +95,18 @@ lib/
 | medicine card | `features/inventory/presentation/widgets/package_card.dart` (`PackageCard`, `PackagePhoto`, `PackagePhoto.gtin`) |
 | kit card | `features/home/presentation/widgets/kit_card.dart` |
 | pack hero, pack facts, opened block | `features/inventory/presentation/widgets/package_hero.dart` (`PackageHero`, `PackageFacts`, `OpenedBlock`) |
+| radio row | `RadioRow`, `RadioRowGroup` (`core/ui/radio_row.dart`) |
+| settings row `trailing=check` (выбор строкой с галочкой, в т. ч. вне настроек) | `SettingsRow` (`SettingsTrailing.check`) |
+| tab bar (Аптечка / Поиск / Лечение / Настройки) | `AppNavigationBar` (`features/shell/presentation/app_shell.dart`) |
+| nav bar / kit, kit switcher | `features/inventory/presentation/pharmacy_inventory_screen.dart` |
+| kit name field, icon tile | `KitNameField`, `KitIconView` (`features/home/presentation/kit_sheets.dart`, `widgets/kit_icon_view.dart`) |
+| push, kit chip | `PushPreview`, `KitChip` (`features/onboarding/presentation/onboarding_widgets.dart`) |
+| day cell, intake row, intake now | `DayCell`, `IntakeRow`, `IntakeNowCard` (`features/reminders/presentation/widgets/today_widgets.dart`) |
+| course card | `CourseCard` (`features/reminders/presentation/widgets/course_card.dart`) |
+| category row | `CategoryRow` (`features/inventory/presentation/widgets/category_row.dart`) |
+| toggle (переключатель) | внутри `SwitchRow` и `SettingsRow` |
+
+`features/reminders/presentation/treatment_widgets.dart` (`Treatment*`) — старый набор «Лечения» 4–8, дублирует `core/ui`. Новые экраны на нём не собираем, при переносе «Лечения» 4–8 удалить. Итог сверки компонентов — в [figma.md](docs/progress/figma.md), «Компоненты — сверка 2026-11-30».
 
 Новый повторяющийся элемент из Figma сначала добавляем в `core/ui`, потом используем.
 

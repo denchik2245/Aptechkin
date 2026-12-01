@@ -42,6 +42,7 @@ class ActionRow extends StatelessWidget {
     this.subtitle,
     this.destructive = false,
     this.trailing,
+    this.dragHandle = false,
     super.key,
   });
 
@@ -52,8 +53,12 @@ class ActionRow extends StatelessWidget {
   /// Red title and no chevron («Удалить аптечку»).
   final bool destructive;
 
-  /// Replaces the chevron (e.g. a drag handle).
+  /// Replaces the chevron.
   final Widget? trailing;
+
+  /// The six-dot «drag handle» on the left (property «Перетаскивание»,
+  /// places of a kit 827:5781).
+  final bool dragHandle;
 
   @override
   Widget build(BuildContext context) {
@@ -64,6 +69,10 @@ class ActionRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(
           children: [
+            if (dragHandle) ...[
+              const ExcludeSemantics(child: DragHandleIcon()),
+              const SizedBox(width: 12),
+            ],
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -92,6 +101,38 @@ class ActionRow extends StatelessWidget {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// «drag handle» (20 pt): two columns of three 3 pt dots.
+class DragHandleIcon extends StatelessWidget {
+  const DragHandleIcon({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = context.palette.textSecondary;
+    return SizedBox(
+      width: 20,
+      height: 20,
+      child: Stack(
+        children: [
+          for (final x in const [6.0, 11.0])
+            for (final y in const [4.0, 9.0, 14.0])
+              Positioned(
+                left: x,
+                top: y,
+                child: Container(
+                  width: 3,
+                  height: 3,
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+        ],
       ),
     );
   }

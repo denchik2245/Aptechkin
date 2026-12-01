@@ -12,7 +12,10 @@ class TitleNavBar extends StatelessWidget {
   const TitleNavBar({required this.title, this.onBack, super.key})
     : modal = false,
       onEdit = null,
-      card = false;
+      card = false,
+      showLeading = true,
+      doneLabel = null,
+      onDone = null;
 
   const TitleNavBar.card({
     required this.title,
@@ -20,12 +23,23 @@ class TitleNavBar extends StatelessWidget {
     this.onEdit,
     super.key,
   }) : modal = false,
-       card = true;
+       card = true,
+       showLeading = true,
+       doneLabel = null,
+       onDone = null;
 
-  const TitleNavBar.modal({required this.title, this.onBack, super.key})
-    : modal = true,
-      onEdit = null,
-      card = false;
+  /// With [onDone] a text button «Готово» on the right; [showLeading]
+  /// `false` hides the close button («Добавлено N», 892:16870).
+  const TitleNavBar.modal({
+    required this.title,
+    this.onBack,
+    this.showLeading = true,
+    this.doneLabel,
+    this.onDone,
+    super.key,
+  }) : modal = true,
+       onEdit = null,
+       card = false;
 
   final String title;
   final VoidCallback? onBack;
@@ -35,6 +49,10 @@ class TitleNavBar extends StatelessWidget {
   /// Pencil of [TitleNavBar.card]; hidden when `null`.
   final VoidCallback? onEdit;
 
+  final bool showLeading;
+  final String? doneLabel;
+  final VoidCallback? onDone;
+
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
@@ -43,17 +61,37 @@ class TitleNavBar extends StatelessWidget {
       child: Stack(
         alignment: Alignment.center,
         children: [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: RoundIconButton(
-              tooltip: modal ? 'Закрыть' : 'Назад',
-              icon: Icon(
-                modal ? Icons.close_rounded : Icons.arrow_back_ios_new_rounded,
-                size: modal ? 24 : 20,
+          if (showLeading)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: RoundIconButton(
+                tooltip: modal ? 'Закрыть' : 'Назад',
+                icon: Icon(
+                  modal
+                      ? Icons.close_rounded
+                      : Icons.arrow_back_ios_new_rounded,
+                  size: modal ? 24 : 20,
+                ),
+                onPressed: onBack ?? () => context.pop(),
               ),
-              onPressed: onBack ?? () => context.pop(),
             ),
-          ),
+          if (onDone != null)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: onDone,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(44, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                child: Text(
+                  doneLabel ?? 'Готово',
+                  style: AppTypography.bodyMedium.copyWith(
+                    color: context.palette.brandPrimary,
+                  ),
+                ),
+              ),
+            ),
           if (onEdit != null)
             Align(
               alignment: Alignment.centerRight,
@@ -71,12 +109,11 @@ class TitleNavBar extends StatelessWidget {
                 title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: (modal || card
-                        ? AppTypography.bodyLarge
-                        : AppTypography.headline)
-                    .copyWith(
-                  color: context.palette.textHeading,
-                ),
+                style:
+                    (modal || card
+                            ? AppTypography.bodyLarge
+                            : AppTypography.headline)
+                        .copyWith(color: context.palette.textHeading),
               ),
             ),
           ),

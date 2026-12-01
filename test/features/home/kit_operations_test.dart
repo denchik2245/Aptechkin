@@ -81,18 +81,15 @@ void main() {
   });
 
   test('kit icon and check date are persisted', () {
-    final source = kit('car', 'Машина').copyWith(
-      icon: KitIcon.car,
-      checkedAt: now,
-    );
+    final source = kit(
+      'car',
+      'Машина',
+    ).copyWith(icon: KitIcon.car, checkedAt: now);
     final restored = Pharmacy.fromJson(source.toJson());
     expect(restored.icon, KitIcon.car);
     expect(restored.checkedAt, now);
     // Older records without an icon get one from the name.
-    expect(
-      Pharmacy.fromJson({'id': 'x', 'name': 'Дача'}).icon,
-      KitIcon.dacha,
-    );
+    expect(Pharmacy.fromJson({'id': 'x', 'name': 'Дача'}).icon, KitIcon.dacha);
   });
 
   test('access line follows the Figma wording', () {
@@ -125,5 +122,47 @@ void main() {
     expect(label(92), 'Проверено 3 месяца назад');
     expect(label(150), 'Проверено 4 месяца назад');
     expect(label(400), 'Проверено больше года назад');
+  });
+
+  test('reorderKits follows the dragged order, unknown ids are ignored', () {
+    final reordered = state.reorderKits(['dacha', 'x', 'home']);
+    expect(reordered.pharmacies.map((k) => k.id), ['dacha', 'home']);
+    expect(state.reorderKits(['dacha']).pharmacies.map((k) => k.id), [
+      'dacha',
+      'home',
+    ]);
+  });
+
+  test('leaveKit removes someone else\'s kit with its packages only', () {
+    final shared = Pharmacy(
+      id: 'mother',
+      name: 'Аптечка мамы',
+      ownerLabel: 'Ольга',
+      isShared: true,
+      canEdit: true,
+    );
+    final withShared = state.copyWith(
+      pharmacies: [...state.pharmacies, shared],
+      medicines: [...state.medicines, medicine('m', 'mother')],
+    );
+    final left = withShared.leaveKit('mother');
+    expect(left.kitById('mother'), isNull);
+    expect(left.medicines.map((m) => m.id), isNot(contains('m')));
+    expect(withShared.leaveKit('home'), same(withShared));
+  });
+
+  test('own shared kit, owner names and the empty kit label', () {
+    final ownShared = Pharmacy(
+      id: 'home',
+      name: 'Дом',
+      ownerLabel: 'Вы',
+      isShared: true,
+      canEdit: true,
+    );
+    expect(ownShared.accessLabel, 'Общая · вы владелец');
+    expect(ownerGenitive('Ольга'), 'Ольги');
+    expect(ownerGenitive('Сергей'), 'Сергея');
+    expect(ownerGenitive('Анна'), 'Анны');
+    expect(createdAgoLabel(now, now), 'Создана сегодня');
   });
 }

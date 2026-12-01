@@ -3,7 +3,8 @@ import 'package:aptechka/core/widgets/design_icon.dart';
 import 'package:flutter/material.dart';
 
 /// Figma «search field» (823:4982): 48 pt pill with a search icon; once
-/// filled, a clear button on the right.
+/// filled, a clear button on the right. With [onScan] an empty field shows
+/// the barcode button (property «Сканер», «Поиск / Начало» 835:8835).
 class AppSearchField extends StatefulWidget {
   const AppSearchField({
     required this.hint,
@@ -12,8 +13,11 @@ class AppSearchField extends StatefulWidget {
     this.autofocus = false,
     this.focusNode,
     this.fieldKey,
+    this.onScan,
     super.key,
   });
+
+  final VoidCallback? onScan;
 
   final String hint;
   final ValueChanged<String> onChanged;
@@ -91,6 +95,25 @@ class _AppSearchFieldState extends State<AppSearchField> {
               ),
             ),
           ),
+          if (_controller.text.isEmpty && widget.onScan != null) ...[
+            const SizedBox(width: 10),
+            Tooltip(
+              message: 'Сканировать код',
+              child: Semantics(
+                button: true,
+                label: 'Сканировать код',
+                excludeSemantics: true,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: widget.onScan,
+                  child: const Padding(
+                    padding: EdgeInsets.all(4),
+                    child: DesignIcon('scan/barcode-20', size: 20),
+                  ),
+                ),
+              ),
+            ),
+          ],
           if (_controller.text.isNotEmpty) ...[
             const SizedBox(width: 10),
             Tooltip(

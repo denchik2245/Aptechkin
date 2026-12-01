@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 export 'app_metrics.dart';
 export 'app_palette.dart';
+export 'app_shadows.dart';
 export 'app_typography.dart';
 
 extension DesignContext on BuildContext {

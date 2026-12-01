@@ -3,6 +3,8 @@ import 'package:aptechka/app/router.dart';
 import 'package:aptechka/app/routes.dart';
 import 'package:aptechka/core/ui/app_toast.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
+import 'package:aptechka/features/inventory/domain/pharmacy.dart';
+import 'package:aptechka/features/inventory/presentation/add_medicine_screen.dart';
 import 'package:aptechka/features/medicines/domain/medicine.dart';
 import 'package:aptechka/features/inventory/data/drug_photo_catalog.dart';
 import 'package:aptechka/features/medicines/domain/stock_level.dart';
@@ -13,8 +15,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../support/demo_state.dart';
+
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() => SharedPreferences.setMockInitialValues(demoPreferences()));
   tearDown(hideAppToast);
 
   final clock = DateTime.now();
@@ -116,8 +120,7 @@ void main() {
         drugPhotoProvider.overrideWith(
           (ref, gtin) async => gtin == '04600000009999'
               ? const DrugPhoto(
-                  asset:
-                      'assets/illustrations/empty-first-aid-kit-liquid-glass-v2.png',
+                  asset: 'assets/illustrations/empty-first-aid-kit-liquid-glass-v2.png',
                   isDemo: true,
                 )
               : null,
@@ -204,8 +207,6 @@ void main() {
     await tester.tap(find.text('Указать срок из инструкции'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('28 дней'));
-    await tester.pump();
-    await tester.tap(find.text('Готово'));
     await tester.pumpAndSettle();
     final item = container
         .read(appControllerProvider)
@@ -230,11 +231,25 @@ void main() {
     expect(find.text('28 дней'), findsOneWidget);
   });
 
-  testWidgets('course banner opens the course', (tester) async {
+  testWidgets('«Лечение» row opens the course (1720:26244)', (tester) async {
     await pumpCard(tester, 'pills');
-    expect(find.text('В курсе «Простуда» · хватит на 1 день'), findsOneWidget);
-    expect(find.text('Осталось 2 таблетки'), findsNothing);
-    await tester.tap(find.text('Открыть курс'));
+    // The banner stays about the stock; the course is a row.
+    expect(find.text('Осталось 2 таблетки'), findsOneWidget);
+    final row = find.text('В курсе «Простуда»');
+    await tester.scrollUntilVisible(
+      row,
+      150,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.text('Лечение'), findsWidgets);
+    expect(
+      find.text('3 раза в день · запаса хватит на 1 день'),
+      findsOneWidget,
+    );
+    // Out from under the tab bar.
+    await tester.drag(find.byType(Scrollable).last, const Offset(0, -200));
+    await tester.pumpAndSettle();
+    await tester.tap(row);
     await tester.pumpAndSettle();
     expect(
       appRouter.routerDelegate.currentConfiguration.last.matchedLocation,
@@ -246,7 +261,7 @@ void main() {
     await pumpCard(tester, 'pills');
     await tester.tap(find.bySemanticsLabel(RegExp('Открыть фото')));
     await tester.pumpAndSettle();
-    expect(find.text('Фото упаковки · РЛС Аврора · тестовый доступ'), findsOneWidget);
+    expect(find.text('РЛС Аврора · тестовый доступ'), findsOneWidget);
     await tester.tap(find.byTooltip('Закрыть'));
     await tester.pumpAndSettle();
     expect(find.text('Амброксол, 30 мг'), findsOneWidget);
@@ -286,11 +301,16 @@ void main() {
     await tester.tap(find.text('2 таблетки'));
     await tester.pumpAndSettle();
     expect(find.text('Сколько осталось?'), findsOneWidget);
-    expect(find.text('Амброксол · верхняя полка'), findsOneWidget);
-    expect(find.text('Сейчас 2 · в упаковке было 20'), findsOneWidget);
+    // One sheet for the list and the card (880:14866).
+    expect(find.text('Амброксол, 30 мг · верхняя полка'), findsOneWidget);
+    expect(find.textContaining('Сейчас 2 из 20'), findsOneWidget);
+    // «+ · value · −»: «−» is the main button on the right.
+    final plus = tester.getCenter(find.bySemanticsLabel('Больше').last);
+    final minus = tester.getCenter(find.bySemanticsLabel('Меньше').last);
+    expect(plus.dx, lessThan(minus.dx));
     await tester.tap(find.bySemanticsLabel('Больше').last);
     await tester.pump();
-    expect(find.text('Было 2 · в упаковке было 20'), findsOneWidget);
+    expect(find.textContaining('Было 2 из 20'), findsOneWidget);
     await tester.tap(find.text('Сохранить'));
     await tester.pumpAndSettle();
     expect(
@@ -327,14 +347,14 @@ void main() {
     );
   });
 
-  testWidgets('«Перенести упаковку» from the card', (tester) async {
+  testWidgets('«Перенести …» from the card is the list sheet', (tester) async {
     await pumpCard(tester, 'pills');
     await tester.drag(find.byType(Scrollable).last, const Offset(0, -300));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Перенести'));
     await tester.pumpAndSettle();
-    expect(find.text('Перенести упаковку'), findsOneWidget);
-    expect(find.text('Куда переложили?'), findsOneWidget);
+    expect(find.text('Перенести Амброксол'), findsOneWidget);
+    expect(find.text('Куда переложили упаковку?'), findsOneWidget);
     expect(find.text('Сейчас здесь'), findsOneWidget);
   });
 
@@ -355,9 +375,11 @@ void main() {
     await tester.tap(button);
     await tester.pumpAndSettle();
     expect(
-      container.read(appControllerProvider).requireValue.medicines.any(
-        (m) => m.id == 'pills',
-      ),
+      container
+          .read(appControllerProvider)
+          .requireValue
+          .medicines
+          .any((m) => m.id == 'pills'),
       isFalse,
     );
     expect(find.text('Амброксол убран из аптечки'), findsOneWidget);
@@ -392,18 +414,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Отофизин убран из аптечки'), findsOneWidget);
     expect(
-      container.read(appControllerProvider).requireValue.medicines.any(
-        (m) => m.id == 'expired',
-      ),
+      container
+          .read(appControllerProvider)
+          .requireValue
+          .medicines
+          .any((m) => m.id == 'expired'),
       isFalse,
     );
     expect(find.text('Отменить'), findsOneWidget);
     await tester.tap(find.text('Отменить'));
     await tester.pumpAndSettle();
     expect(
-      container.read(appControllerProvider).requireValue.medicines.any(
-        (m) => m.id == 'expired',
-      ),
+      container
+          .read(appControllerProvider)
+          .requireValue
+          .medicines
+          .any((m) => m.id == 'expired'),
       isTrue,
     );
   });
@@ -417,12 +443,7 @@ void main() {
       'pills',
       'ibuprofen-demo',
     ]) {
-      await pumpCard(
-        tester,
-        id,
-        size: const Size(320, 640),
-        textScale: 1.3,
-      );
+      await pumpCard(tester, id, size: const Size(320, 640), textScale: 1.3);
       await tester.scrollUntilVisible(
         find.text('Характеристики'),
         200,
@@ -430,5 +451,89 @@ void main() {
       );
       expect(tester.takeException(), isNull, reason: id);
     }
+  });
+
+  testWidgets('«Другая дата» opens the «Дата вскрытия» wheels (1717:25211)', (
+    tester,
+  ) async {
+    final container = await pumpCard(tester, 'syrup');
+    await tester.tap(find.text('Вскрыть'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Другая дата'));
+    await tester.pumpAndSettle();
+    expect(find.text('Дата вскрытия'), findsOneWidget);
+    expect(
+      find.text('Нурофен для детей. Не помните точно — укажите примерно'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Готово'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Отметить вскрытие').last);
+    await tester.pumpAndSettle();
+    final opened = container
+        .read(appControllerProvider)
+        .requireValue
+        .medicines
+        .firstWhere((m) => m.id == 'syrup')
+        .openedAt!;
+    expect(opened, today.subtract(const Duration(days: 1)));
+  });
+
+  testWidgets('expired: «Убрать» once — in the banner (875:12806)', (
+    tester,
+  ) async {
+    await pumpCard(tester, 'expired');
+    expect(find.text('Убрать из аптечки'), findsOneWidget);
+    expect(find.text('Убрать'), findsNothing);
+    expect(find.text('Перенести'), findsOneWidget);
+  });
+
+  testWidgets('«Закончилось» → «Добавить упаковку» opens the form', (
+    tester,
+  ) async {
+    final container = await pumpCard(tester, 'pills');
+    await container
+        .read(appControllerProvider.notifier)
+        .setQuantity('pills', 0);
+    await tester.pumpAndSettle();
+    expect(find.text('Закончилось'), findsOneWidget);
+    expect(find.text('Купили новый — добавьте упаковку'), findsOneWidget);
+    await tester.tap(find.text('Добавить упаковку'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AddMedicineScreen), findsOneWidget);
+    expect(find.textContaining('Амброксол'), findsWidgets);
+  });
+
+  testWidgets('«Только просмотр»: the owner removes it (1718:26200)', (
+    tester,
+  ) async {
+    final container = await pumpCard(tester, 'expired');
+    final state = container.read(appControllerProvider).requireValue;
+    await container
+        .read(appControllerProvider.notifier)
+        .restoreSnapshot(
+          state.copyWith(
+            pharmacies: [
+              for (final kit in state.pharmacies)
+                kit.id == state.selectedPharmacyId
+                    ? Pharmacy(
+                        id: kit.id,
+                        name: kit.name,
+                        ownerLabel: 'Сергей',
+                        isShared: true,
+                        canEdit: false,
+                      )
+                    : kit,
+            ],
+          ),
+        );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Убрать его может Сергей — у вас только просмотр'),
+      findsOneWidget,
+    );
+    expect(find.text('Убрать из аптечки'), findsNothing);
+    expect(find.text('Перенести'), findsNothing);
+    expect(find.byTooltip('Изменить'), findsNothing);
   });
 }
