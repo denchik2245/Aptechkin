@@ -28,7 +28,7 @@ void main() {
     tester,
   ) async {
     await pump(tester, safari: false);
-    expect(find.text('Не пропустите важное'), findsOneWidget);
+    expect(find.text('Не пропустите\nважное'), findsOneWidget);
     expect(find.text('13:00 · 1 таблетка · после еды'), findsOneWidget);
     expect(find.text('Проверьте аптечку «Дом»'), findsOneWidget);
     expect(find.text('Включить уведомления'), findsOneWidget);
@@ -39,7 +39,7 @@ void main() {
     tester,
   ) async {
     await pump(tester, safari: true);
-    expect(find.text('Уведомления на iPhone'), findsOneWidget);
+    expect(find.text('Уведомления\nна iPhone'), findsOneWidget);
     expect(find.text('Как добавить на экран «Домой»'), findsOneWidget);
     expect(find.text('Нажмите «Поделиться» в Safari'), findsOneWidget);
     expect(find.text('Понятно'), findsOneWidget);

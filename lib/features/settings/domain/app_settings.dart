@@ -20,6 +20,7 @@ class AppSettings {
     this.digestFrequency = DigestFrequency.weekly,
     this.digestWeekday = DateTime.sunday,
     this.digestMinutes = 10 * 60,
+    this.lockScreenDetails = true,
   });
 
   /// Allowed values of the «Когда предупреждать» chips (1157:24437).
@@ -49,6 +50,11 @@ class AppSettings {
   /// Minutes after midnight.
   final int digestMinutes;
 
+  /// «На экране блокировки» (1891:29880): notifications show the name,
+  /// dose and person («Название, доза и человек»), or only that it is time
+  /// to take a medicine («Без названий и доз»).
+  final bool lockScreenDetails;
+
   AppSettings copyWith({
     AppAppearance? appearance,
     double? textScale,
@@ -64,6 +70,7 @@ class AppSettings {
     DigestFrequency? digestFrequency,
     int? digestWeekday,
     int? digestMinutes,
+    bool? lockScreenDetails,
   }) => AppSettings(
     appearance: appearance ?? this.appearance,
     textScale: textScale ?? this.textScale,
@@ -80,6 +87,7 @@ class AppSettings {
     digestFrequency: digestFrequency ?? this.digestFrequency,
     digestWeekday: digestWeekday ?? this.digestWeekday,
     digestMinutes: digestMinutes ?? this.digestMinutes,
+    lockScreenDetails: lockScreenDetails ?? this.lockScreenDetails,
   );
 
   Map<String, Object?> toJson() => {
@@ -96,6 +104,7 @@ class AppSettings {
     'digestFrequency': digestFrequency.name,
     'digestWeekday': digestWeekday,
     'digestMinutes': digestMinutes,
+    'lockScreenDetails': lockScreenDetails,
   };
 
   /// Keys added after backup version 1 was published. Older backups do not
@@ -105,6 +114,7 @@ class AppSettings {
     'digestFrequency',
     'digestWeekday',
     'digestMinutes',
+    'lockScreenDetails',
   };
 
   factory AppSettings.fromJson(Map<String, Object?> json) => AppSettings(
@@ -159,5 +169,8 @@ class AppSettings {
             (json['digestMinutes'] as int) < 24 * 60
         ? json['digestMinutes'] as int
         : 10 * 60,
+    lockScreenDetails: json['lockScreenDetails'] is bool
+        ? json['lockScreenDetails'] as bool
+        : true,
   );
 }

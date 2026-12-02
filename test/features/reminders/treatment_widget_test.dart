@@ -6,7 +6,6 @@ import 'package:aptechka/app/router.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
 import 'package:aptechka/features/reminders/domain/medication_reminder.dart';
 import 'package:aptechka/features/reminders/domain/treatment_course.dart';
-import 'package:aptechka/features/settings/domain/app_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -165,9 +164,9 @@ void main() {
           ),
         ],
       );
-      await controller.updateSettings(
-        const AppSettings(appearance: AppAppearance.dark, textScale: 1.3),
-      );
+      // The phone's large text (iOS «Размер текста»).
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await open(tester, container, size: const Size(320, 700));
       await reveal(tester, find.text('Принял'));
       await tester.tap(find.text('Принял'));

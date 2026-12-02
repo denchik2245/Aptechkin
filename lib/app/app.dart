@@ -2,18 +2,16 @@ import 'package:aptechka/app/router.dart';
 import 'package:aptechka/core/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:aptechka/features/inventory/application/medicine_controller.dart';
-import 'package:aptechka/features/settings/domain/app_settings.dart';
 
-class AptechkaApp extends ConsumerWidget {
+class AptechkaApp extends StatelessWidget {
   const AptechkaApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final settings =
-        ref.watch(appControllerProvider).asData?.value.settings ??
-        const AppSettings();
+  Widget build(BuildContext context) {
+    // Light theme and the phone's own text size only, for now: «Оформление»
+    // (theme and text size, 1159:24373) comes back in a later update
+    // (decision of the user 2026-12-02). `AppSettings.appearance` and
+    // `textScale` are kept, but not applied.
     return MaterialApp.router(
       title: 'Аптечкин',
       locale: const Locale('ru'),
@@ -22,32 +20,12 @@ class AptechkaApp extends ConsumerWidget {
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
-      themeMode: switch (settings.appearance) {
-        AppAppearance.system => ThemeMode.system,
-        AppAppearance.light => ThemeMode.light,
-        AppAppearance.dark => ThemeMode.dark,
-      },
-      builder: (context, child) {
-        final media = MediaQuery.of(context);
-        return MediaQuery(
-          data: media.copyWith(
-            alwaysUse24HourFormat: true,
-            textScaler: _AppTextScaler(media.textScaler, settings.textScale),
-          ),
-          child: child!,
-        );
-      },
+      themeMode: ThemeMode.light,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+        child: child!,
+      ),
       routerConfig: appRouter,
     );
   }
-}
-
-class _AppTextScaler extends TextScaler {
-  const _AppTextScaler(this.system, this.factor);
-  final TextScaler system;
-  final double factor;
-  @override
-  double scale(double fontSize) => system.scale(fontSize) * factor;
-  @override
-  double get textScaleFactor => scale(14) / 14;
 }

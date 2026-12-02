@@ -5,8 +5,9 @@ import 'package:aptechka/core/ui/settings_list.dart';
 import 'package:aptechka/features/settings/presentation/settings_page.dart';
 import 'package:flutter/material.dart';
 
-/// «Настройки / О приложении» (1161:25515). «Политика конфиденциальности» and
-/// «Пользовательское соглашение» wait for the real documents.
+/// «Настройки / О приложении» (1161:25515). The legal rows have no icons;
+/// «Политика конфиденциальности» and «Пользовательское соглашение» wait for
+/// the documents, which are not written yet.
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
 
@@ -44,18 +45,16 @@ class AboutScreen extends StatelessWidget {
           title: 'Ваши данные',
           child: SettingsCard(
             child: Text(
-              'Всё хранится только на этом телефоне и никуда не отправляется. '
-              'Резервную копию вы сохраняете сами — в файл, который не '
-              'зашифрован.',
+              'Без входа всё хранится только на этом телефоне, со входом — ещё '
+              'и в облаке, в вашем аккаунте. Делиться можно отдельной '
+              'аптечкой: курсы лечения и история приёма видны только вам.',
               style: note,
             ),
           ),
         ),
-        SettingsGroup.icons(
+        SettingsGroup(
           children: [
             SettingsRow(
-              icon: 'doc',
-              iconColor: palette.iconTileNeutral,
               title: 'Лицензии',
               onTap: () => showLicensePage(
                 context: context,

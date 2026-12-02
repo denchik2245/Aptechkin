@@ -138,4 +138,15 @@ void main() {
     );
     await expectLater(damaged.search('цитрамон'), throwsFormatException);
   });
+
+  test('normalizeDrugQuery: one pass, same rules as before', () {
+    expect(
+      normalizeDrugQuery('  Ибу–профен®  200 мг , '),
+      'ибу профен 200 мг .',
+    );
+    expect(normalizeDrugQuery('ЁЖ™+\u00a0x'), 'еж x');
+    expect(normalizeDrugQuery('-но-шпа'), ' но шпа');
+    expect(normalizeDrugQuery('Називин 0,05%'), 'називин 0.05%');
+    expect(normalizeDrugQuery('   '), '');
+  });
 }

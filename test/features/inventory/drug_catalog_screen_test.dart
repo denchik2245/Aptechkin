@@ -7,7 +7,6 @@ import 'package:aptechka/features/inventory/data/drug_catalog_service.dart';
 import 'package:aptechka/features/inventory/data/mdlp_drug_catalog_service.dart';
 import 'package:aptechka/features/inventory/data/recent_searches.dart';
 import 'package:aptechka/features/inventory/domain/drug_catalog_search.dart';
-import 'package:aptechka/features/settings/domain/app_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,11 +46,9 @@ void main() {
     );
     addTearDown(container.dispose);
     await container.read(appControllerProvider.future);
-    await container
-        .read(appControllerProvider.notifier)
-        .updateSettings(
-          const AppSettings(appearance: AppAppearance.dark, textScale: 1.3),
-        );
+    // The phone's large text (iOS «Размер текста»).
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.binding.setSurfaceSize(const Size(320, 740));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     appRouter.go('/inventory');

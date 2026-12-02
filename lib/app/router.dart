@@ -22,7 +22,6 @@ import 'package:aptechka/features/reminders/presentation/notification_preview_sc
 import 'package:aptechka/features/scanner/presentation/add_summary_screen.dart';
 import 'package:aptechka/features/scanner/presentation/barcode_scanner_screen.dart';
 import 'package:aptechka/features/settings/presentation/about_screen.dart';
-import 'package:aptechka/features/settings/presentation/appearance_screen.dart';
 import 'package:aptechka/features/settings/presentation/backup_screens.dart';
 import 'package:aptechka/features/settings/presentation/help_screen.dart';
 import 'package:aptechka/features/settings/presentation/notification_settings_screen.dart';
@@ -92,10 +91,6 @@ final appRouter = GoRouter(
               builder: (context, state) => const SettingsScreen(),
               routes: [
                 GoRoute(
-                  path: 'appearance',
-                  builder: (context, state) => const AppearanceScreen(),
-                ),
-                GoRoute(
                   path: 'notifications',
                   builder: (context, state) =>
                       const NotificationSettingsScreen(),
@@ -103,6 +98,10 @@ final appRouter = GoRouter(
                     GoRoute(
                       path: 'digest',
                       builder: (context, state) => const DigestScheduleScreen(),
+                    ),
+                    GoRoute(
+                      path: 'lock-screen',
+                      builder: (context, state) => const LockScreenScreen(),
                     ),
                   ],
                 ),
@@ -112,7 +111,7 @@ final appRouter = GoRouter(
                 ),
                 GoRoute(
                   path: 'backup',
-                  builder: (context, state) => const DataSafetyScreen(),
+                  builder: (context, state) => const BackupScreen(),
                   routes: [
                     // Both need the saved copy or the picked file; after a
                     // page reload there is none, so they fall back.

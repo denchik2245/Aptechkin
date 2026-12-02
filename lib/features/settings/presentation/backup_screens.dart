@@ -79,69 +79,82 @@ Future<RestorePick?> pickBackupFile(WidgetRef ref) async {
   }
 }
 
-/// «Настройки / Сохранность данных — без входа» (1159:24527). The «В облаке»
-/// card waits for a real cloud; the file copy works.
-class DataSafetyScreen extends ConsumerWidget {
-  const DataSafetyScreen({super.key});
+/// «Настройки / Резервная копия — без входа» (1159:24527): the «Надёжнее —
+/// в облаке» banner (gone with an account — stage 5), the «В файл» card
+/// with the last copy, and «Восстановить из файла».
+class BackupScreen extends ConsumerWidget {
+  const BackupScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = context.palette;
     return SettingsPage(
-      title: 'Сохранность данных',
+      title: 'Резервная копия',
       children: [
-        const StatusBanner(
-          tone: StatusBannerTone.warning,
-          title: 'Сейчас данные только на этом телефоне',
+        StatusBanner(
+          tone: StatusBannerTone.info,
+          title: 'Надёжнее — в облаке',
           text:
-              'Если удалить приложение или потерять телефон, аптечки и '
-              'история приёма пропадут.',
+              'Войдите, и аптечки будут сохраняться сами и появятся на новом '
+              'телефоне.',
+          actionLabel: 'Войти',
+          onAction: () => context.push(AppRoutes.account),
         ),
-        SettingsSection(
-          title: 'Как сохранить',
-          child: SettingsCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    SettingsIconTile(
-                      'file',
-                      color: palette.success,
-                      size: 36,
-                      radius: 10,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'В файл',
-                        style: AppTypography.bodyLarge.copyWith(
-                          color: palette.textPrimary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'Без аккаунта. Сохраняете вручную и сами решаете, где '
-                  'хранить файл.',
-                  style: AppTypography.bodySmall.copyWith(
-                    color: palette.textSecondary,
+        SettingsCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  SettingsIconTile(
+                    'file',
+                    color: palette.success,
+                    size: 36,
+                    radius: 10,
                   ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'В файл',
+                          style: AppTypography.bodyLarge.copyWith(
+                            color: palette.textPrimary,
+                          ),
+                        ),
+                        ValueListenableBuilder<DateTime?>(
+                          valueListenable: BackupStore.lastSavedAt,
+                          builder: (context, lastSaved, _) => Text(
+                            lastBackupDetail(lastSaved, DateTime.now()),
+                            style: AppTypography.bodySmall.copyWith(
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Сохраняете вручную и сами решаете, где хранить файл.',
+                style: AppTypography.bodySmall.copyWith(
+                  color: palette.textSecondary,
                 ),
-                const SizedBox(height: 12),
-                AppButton.secondary(
-                  label: 'Создать копию',
-                  onPressed: () async {
-                    final saved = await saveBackupFile(context, ref);
-                    if (saved != null && context.mounted) {
-                      context.push(AppRoutes.settingsBackupSaved, extra: saved);
-                    }
-                  },
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 12),
+              AppButton(
+                label: 'Создать копию',
+                onPressed: () async {
+                  final saved = await saveBackupFile(context, ref);
+                  if (saved != null && context.mounted) {
+                    context.push(AppRoutes.settingsBackupSaved, extra: saved);
+                  }
+                },
+              ),
+            ],
           ),
         ),
         SettingsSection(
@@ -184,12 +197,15 @@ class BackupSavedScreen extends StatelessWidget {
         StatusBanner(
           tone: StatusBannerTone.ok,
           title: 'Копия сохранена',
-          text: '${saved.fileName} · ${savedAtLabel(saved.savedAt)}',
+          text:
+              '${saved.fileName} · '
+              '${savedAtLabel(saved.savedAt, DateTime.now())}',
         ),
         SettingsSection(
           title: 'Что в копии',
           footnote:
-              'Храните файл в надёжном месте: в нём ваши данные о здоровье.',
+              'Настройки тоже в копии. Храните файл в надёжном месте: в нём '
+              'ваши данные о здоровье.',
           child: SettingsCard(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Column(
@@ -201,7 +217,6 @@ class BackupSavedScreen extends StatelessWidget {
                   'История приёма',
                   summary.historyLabel(saved.savedAt),
                 ),
-                const _ValueRow('Настройки', 'да'),
               ],
             ),
           ),
@@ -429,7 +444,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
             SettingsRow(
               icon: 'bell',
               title: 'Уведомления',
-              subtitle: 'Приём лекарств и сводка',
+              subtitle: 'Разрешение нужно дать заново',
               value: 'Проверить',
               valueColor: palette.brandPrimary,
               onTap: () => context.push(AppRoutes.settingsNotifications),

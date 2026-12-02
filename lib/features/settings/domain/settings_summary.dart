@@ -1,6 +1,7 @@
 import 'package:aptechka/core/utils/date_labels.dart';
 import 'package:aptechka/core/utils/russian_count.dart';
 import 'package:aptechka/features/inventory/domain/app_state.dart';
+import 'package:aptechka/features/inventory/domain/kit_search.dart';
 import 'package:aptechka/features/inventory/domain/package_detail.dart';
 import 'package:aptechka/features/medicines/domain/medicine.dart';
 import 'package:aptechka/features/medicines/domain/stock_level.dart';
@@ -10,19 +11,18 @@ import 'package:aptechka/features/settings/domain/app_settings.dart';
 
 const weekdayShort = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
-/// «Как в системе» on the main screen, «Как на устройстве» on «Оформление».
-String appearanceLabel(AppAppearance appearance, {bool onDevice = false}) =>
-    switch (appearance) {
-      AppAppearance.system => onDevice ? 'Как на устройстве' : 'Как в системе',
-      AppAppearance.light => 'Светлая',
-      AppAppearance.dark => 'Тёмная',
-    };
+/// «Как на телефоне» on the main screen and in «Оформление» (1159:24373).
+String appearanceLabel(AppAppearance appearance) => switch (appearance) {
+  AppAppearance.system => 'Как на телефоне',
+  AppAppearance.light => 'Светлая',
+  AppAppearance.dark => 'Тёмная',
+};
 
 String textScaleLabel(double scale) => scale >= 1.3
     ? 'Ещё крупнее'
     : scale > 1
     ? 'Крупнее'
-    : 'Как на устройстве';
+    : 'Как на телефоне';
 
 String switchLabel(bool on) => on ? 'Вкл.' : 'Выкл.';
 
@@ -35,9 +35,18 @@ String thresholdsLabel(AppSettings settings) =>
     'Срок — за ${russianCount(settings.expiryWarningDays, 'день', 'дня', 'дней')}'
     ' · остаток — ${settings.lowStockThreshold} ед.';
 
-/// «Вс, 10:00» — when the kit digest comes, or «Выкл.».
-String digestScheduleLabel(AppSettings settings) =>
-    settings.digestEnabled ? digestWhenLabel(settings) : switchLabel(false);
+/// «Уведомления» on the main screen (1155:23791): «Приём — вкл. ·
+/// сводка — вс, 10:00».
+String notificationsSummary(AppSettings settings) {
+  final digest = settings.digestEnabled
+      ? _lowerFirst(digestWhenLabel(settings))
+      : 'выкл.';
+  return 'Приём — ${settings.intakeSchedule ? 'вкл.' : 'выкл.'} · '
+      'сводка — $digest';
+}
+
+String _lowerFirst(String text) =>
+    text.isEmpty ? text : text[0].toLowerCase() + text.substring(1);
 
 /// «Вс, 10:00», «Каждый день, 10:00» or «1-го числа, 10:00».
 String digestWhenLabel(AppSettings settings) {
@@ -49,6 +58,10 @@ String digestWhenLabel(AppSettings settings) {
     DigestFrequency.monthly => '1-го числа, $time',
   };
 }
+
+/// Detail of «На экране блокировки» (1891:30055).
+String lockScreenLabel(AppSettings settings) =>
+    settings.lockScreenDetails ? 'Название и доза' : 'Без названий и доз';
 
 /// The next digest strictly after [now]: every day, on the chosen weekday,
 /// or on the 1st of the month, at the chosen time.
@@ -181,16 +194,75 @@ class BackupSummary {
   }
 }
 
-/// «6 ноября, 10:30»
-String savedAtLabel(DateTime at) =>
-    '${shortDate(at)}, ${timeLabel(at.hour * 60 + at.minute)}';
+/// «сегодня, 10:30» or «6 ноября, 10:30» (1159:24653).
+String savedAtLabel(DateTime at, DateTime now) {
+  final time = timeLabel(at.hour * 60 + at.minute);
+  return _isSameDay(at, now)
+      ? 'сегодня, $time'
+      : '${at.year == now.year ? shortDate(at) : compactDate(at)}, $time';
+}
 
-/// Value of «Резервная копия» on the main screen: «Нет», «Сегодня» or
+bool _isSameDay(DateTime a, DateTime b) =>
+    a.year == b.year && a.month == b.month && a.day == b.day;
+
+/// Value of «Резервная копия» on the main screen: «Не делали», «Сегодня» or
 /// the date of the last saved copy.
 String lastBackupLabel(DateTime? at, DateTime now) {
-  if (at == null) return 'Нет';
-  if (at.year == now.year && at.month == now.month && at.day == now.day) {
-    return 'Сегодня';
-  }
+  if (at == null) return 'Не делали';
+  if (_isSameDay(at, now)) return 'Сегодня';
   return at.year == now.year ? shortDate(at) : compactDate(at);
+}
+
+/// «Последняя копия — не делали» under «В файл» (1903:30084).
+String lastBackupDetail(DateTime? at, DateTime now) =>
+    'Последняя копия — ${_lowerFirst(lastBackupLabel(at, now))}';
+
+/// The kit digest push (1157:24152): «В «Доме» 1 истёк, 2 скоро,
+/// 1 заканчивается. Ещё в 3 аптечках». The selected kit comes first when
+/// it has something to check, otherwise the first kit that has. A package
+/// counts once: expired, then soon, then low. `null` when there is nothing
+/// to check — the digest is not sent then.
+String? kitDigestText(AppState state, DateTime now) {
+  final settings = state.settings;
+  final counts = <String, ({int expired, int soon, int low})>{};
+  for (final kit in state.pharmacies) {
+    var expired = 0, soon = 0, low = 0;
+    for (final package in state.medicines) {
+      if (package.pharmacyId != kit.id) continue;
+      switch (package.statusAt(now, warningDays: settings.expiryWarningDays)) {
+        case MedicineStatus.expired:
+          expired++;
+        case MedicineStatus.expiringSoon:
+          soon++;
+        case MedicineStatus.okay || MedicineStatus.unknown:
+          if (isLowStock(package, settings.lowStockThreshold)) low++;
+      }
+    }
+    if (expired + soon + low > 0) {
+      counts[kit.id] = (expired: expired, soon: soon, low: low);
+    }
+  }
+  if (counts.isEmpty) return null;
+  final firstId = counts.containsKey(state.selectedPharmacyId)
+      ? state.selectedPharmacyId
+      : counts.keys.first;
+  final first = counts[firstId]!;
+  final kit = state.pharmacies.firstWhere((item) => item.id == firstId);
+  final parts = [
+    if (first.expired > 0)
+      russianCount(first.expired, 'истёк', 'истекли', 'истекли'),
+    if (first.soon > 0) '${first.soon} скоро',
+    if (first.low > 0)
+      russianCount(
+        first.low,
+        'заканчивается',
+        'заканчиваются',
+        'заканчиваются',
+      ),
+  ];
+  final others = counts.length - 1;
+  final more = others > 0
+      ? '. Ещё в ${russianCount(others, 'аптечке', 'аптечках', 'аптечках')}'
+      : '';
+  return '${kitLocative(kit.name)} ${parts.join(', ')}$more';
 }

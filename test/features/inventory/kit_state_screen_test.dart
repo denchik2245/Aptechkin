@@ -5,7 +5,6 @@ import 'package:aptechka/features/inventory/application/medicine_controller.dart
 import 'package:aptechka/features/inventory/presentation/kit_state_screen.dart';
 import 'package:aptechka/features/inventory/presentation/widgets/package_card.dart';
 import 'package:aptechka/features/medicines/domain/medicine_purpose.dart';
-import 'package:aptechka/features/settings/domain/app_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,7 +24,9 @@ void main() {
     addTearDown(container.dispose);
     await container.read(appControllerProvider.future);
     final controller = container.read(appControllerProvider.notifier);
-    await controller.updateSettings(AppSettings(textScale: textScale));
+    // The phone's text size (iOS «Размер текста»).
+    tester.platformDispatcher.textScaleFactorTestValue = textScale;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     // Demo «Дом»: usable ibuprofen and drops, expired ibuprofen → enough;
     // loratadine in «Дом» and «Аптечка мамы» → low.
     await controller.setPurposes('ibuprofen-demo', [MedicinePurpose.fever]);

@@ -51,6 +51,7 @@ class SettingsRow extends StatelessWidget {
   const SettingsRow({
     required this.title,
     this.subtitle,
+    this.subtitleColor,
     this.value,
     this.valueColor,
     this.icon,
@@ -64,6 +65,10 @@ class SettingsRow extends StatelessWidget {
 
   final String title;
   final String? subtitle;
+
+  /// `text/secondary` by default; `system/warning` for «Запрещены на
+  /// телефоне».
+  final Color? subtitleColor;
 
   /// Body/Paragraph text before the chevron («Вкл.», «Вс, 10:00»).
   final String? value;
@@ -130,7 +135,7 @@ class SettingsRow extends StatelessWidget {
                     Text(
                       subtitle!,
                       style: AppTypography.bodySmall.copyWith(
-                        color: palette.textSecondary,
+                        color: subtitleColor ?? palette.textSecondary,
                       ),
                     ),
                   ],
@@ -294,4 +299,121 @@ class SettingsCard extends StatelessWidget {
     ),
     child: child,
   );
+}
+
+/// Figma «account — без входа» (1896:29959) on «Настройки / Главная»: an
+/// avatar with `settings / icon / user`, Body/Large title and Body/Small
+/// text, a chevron, and under a divider the save status with a coloured
+/// dot («Сохранено только на этом телефоне»).
+class SettingsAccountCard extends StatelessWidget {
+  const SettingsAccountCard({
+    required this.title,
+    required this.text,
+    required this.status,
+    required this.statusColor,
+    required this.onTap,
+    super.key,
+  });
+
+  final String title;
+  final String text;
+  final String status;
+  final Color statusColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Material(
+      color: palette.surfaceCard,
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            button: true,
+            child: InkWell(
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 48,
+                      height: 48,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: palette.brandPrimary.withValues(alpha: 0.12),
+                        shape: BoxShape.circle,
+                      ),
+                      child: DesignIcon(
+                        'settings/user',
+                        size: 24,
+                        color: palette.brandPrimary,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            style: AppTypography.bodyLarge.copyWith(
+                              color: palette.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            text,
+                            style: AppTypography.bodySmall.copyWith(
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    const ChevronArrow(),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(left: 16),
+            child: Container(height: 1, color: palette.divider),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: statusColor,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    status,
+                    style: AppTypography.bodySmall.copyWith(
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

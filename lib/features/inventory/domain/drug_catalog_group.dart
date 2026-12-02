@@ -22,8 +22,14 @@ class DrugCatalogGroup {
 /// Preserve catalog order and every variant, including inactive records and GTINs.
 List<DrugCatalogGroup> groupDrugCatalogEntries(List<DrugCatalogEntry> entries) {
   final groups = <String, List<DrugCatalogEntry>>{};
+  // 74 791 catalog rows share about 10 300 names: each key is built once.
+  final keys = <String, String>{};
   for (final entry in entries) {
-    (groups[drugCatalogNameKey(entry.name)] ??= []).add(entry);
+    final key = keys.putIfAbsent(
+      entry.name,
+      () => drugCatalogNameKey(entry.name),
+    );
+    (groups[key] ??= []).add(entry);
   }
   return groups.entries
       .map((group) => DrugCatalogGroup(key: group.key, entries: group.value))

@@ -11,9 +11,9 @@ abstract final class AppRoutes {
 
   /// «Настройки» (1194:16667 …): nested in the settings tab, so the tab bar
   /// stays. [settingsBackupSaved] and [settingsRestore] need `extra`.
-  static const settingsAppearance = '/settings/appearance';
   static const settingsNotifications = '/settings/notifications';
   static const settingsDigest = '/settings/notifications/digest';
+  static const settingsLockScreen = '/settings/notifications/lock-screen';
   static const settingsThresholds = '/settings/thresholds';
   static const settingsBackup = '/settings/backup';
   static const settingsBackupSaved = '/settings/backup/saved';

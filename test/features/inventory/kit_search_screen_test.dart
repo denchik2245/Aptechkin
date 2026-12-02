@@ -5,7 +5,6 @@ import 'package:aptechka/features/inventory/application/medicine_controller.dart
 import 'package:aptechka/features/inventory/presentation/drug_catalog_screen.dart';
 import 'package:aptechka/features/inventory/presentation/widgets/package_card.dart';
 import 'package:aptechka/features/medicines/domain/medicine_purpose.dart';
-import 'package:aptechka/features/settings/domain/app_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,9 +22,9 @@ void main() {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     await container.read(appControllerProvider.future);
-    await container
-        .read(appControllerProvider.notifier)
-        .updateSettings(AppSettings(textScale: textScale));
+    // The phone's text size (iOS «Размер текста»).
+    tester.platformDispatcher.textScaleFactorTestValue = textScale;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.binding.setSurfaceSize(size);
     addTearDown(() => tester.binding.setSurfaceSize(null));
     appRouter.go(AppRoutes.kits);

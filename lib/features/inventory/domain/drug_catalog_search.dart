@@ -27,9 +27,15 @@ class IndexedDrugGroup {
   final List<String> ingredients;
 }
 
-List<IndexedDrugGroup> indexDrugGroups(List<DrugCatalogEntry> entries) => [
-  for (final group in groupDrugCatalogEntries(entries)) IndexedDrugGroup(group),
-];
+/// Groups of [entries]; the same list (the catalog keeps one) is grouped
+/// once, so reopening «Поиск по названию» does not redo the work.
+List<IndexedDrugGroup> indexDrugGroups(List<DrugCatalogEntry> entries) =>
+    _indexed[entries] ??= List.unmodifiable([
+      for (final group in groupDrugCatalogEntries(entries))
+        IndexedDrugGroup(group),
+    ]);
+
+final _indexed = Expando<List<IndexedDrugGroup>>();
 
 class DrugSearchResult {
   const DrugSearchResult({

@@ -11,3 +11,15 @@ Future<void> openCameraSettings() async {
 
 /// Same screen for notifications.
 Future<void> openNotificationSettings() => openCameraSettings();
+
+/// The system request after «Включить уведомления» (685:1080). Without it
+/// Android 13+ keeps notifications off, and «Настройки / Уведомления» shows
+/// «Уведомления выключены на телефоне».
+Future<void> requestNotificationPermission() async {
+  if (kIsWeb) return;
+  try {
+    await Permission.notification.request();
+  } catch (_) {
+    // No plugin (tests, desktop).
+  }
+}

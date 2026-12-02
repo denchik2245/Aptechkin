@@ -1,6 +1,7 @@
 import 'package:aptechka/app/app.dart';
 import 'package:aptechka/app/router.dart';
 import 'package:aptechka/app/routes.dart';
+import 'package:aptechka/core/platform/notification_access.dart';
 import 'package:aptechka/core/ui/filter_chip.dart';
 import 'package:aptechka/features/settings/data/backup_files.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
@@ -40,6 +41,7 @@ void main() {
     WidgetTester tester,
     String route, {
     BackupFiles? files,
+    NotificationAccess? access,
   }) async {
     // A tall phone-width screen, so every settings row is built.
     tester.view.physicalSize = const Size(390, 1600);
@@ -49,6 +51,8 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         if (files != null) backupFilesProvider.overrideWithValue(files),
+        if (access != null)
+          notificationAccessProvider.overrideWith((ref) async => access),
       ],
     );
     addTearDown(container.dispose);
@@ -72,27 +76,28 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('settings change theme, type size and warning window', (
+  testWidgets('settings: light theme only and the warning window', (
     tester,
   ) async {
     final container = await openApp(tester, AppRoutes.settings);
     AppSettings settings() =>
         container.read(appControllerProvider).requireValue.settings;
-    expect(find.text('Данные только на этом телефоне'), findsOneWidget);
-    expect(find.text('Как в системе'), findsOneWidget);
+    expect(find.text('Войти в аккаунт'), findsOneWidget);
+    expect(find.text('Сохранено только на этом телефоне'), findsOneWidget);
+    expect(find.text('Приём — вкл. · сводка — вс, 10:00'), findsOneWidget);
+    expect(find.text('Не делали'), findsOneWidget);
     expect(find.text('Срок — за 30 дней · остаток — 2 ед.'), findsOneWidget);
-
-    await tapText(tester, 'Оформление');
-    await tapText(tester, 'Тёмная');
+    // «Оформление» returns later with the dark theme; even a saved dark
+    // choice shows the light theme.
+    expect(find.text('Оформление'), findsNothing);
+    await container
+        .read(appControllerProvider.notifier)
+        .updateSettings(const AppSettings(appearance: AppAppearance.dark));
+    await tester.pumpAndSettle();
     expect(
       tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
-      ThemeMode.dark,
+      ThemeMode.light,
     );
-    await tapText(tester, 'Ещё крупнее');
-    expect(settings().textScale, 1.3);
-    await tester.tap(find.byTooltip('Назад'));
-    await tester.pumpAndSettle();
-    expect(find.text('Тёмная'), findsOneWidget);
 
     await tapText(tester, 'Когда предупреждать');
     await tapText(tester, '7 дней');
@@ -112,11 +117,22 @@ void main() {
     await tapText(tester, 'Сводка по аптечкам');
     expect(settings().digestEnabled, isFalse);
     expect(find.text('Так выглядит сводка'), findsOneWidget);
+    expect(find.textContaining('Проверьте аптечки'), findsOneWidget);
+
+    await tapText(tester, 'На экране блокировки');
+    expect(find.text('Я · Ибупрофен, 200 мг'), findsOneWidget);
+    await tapText(tester, 'Без названий и доз');
+    expect(settings().lockScreenDetails, isFalse);
+    expect(find.text('Время приёма лекарства'), findsOneWidget);
+    await tester.tap(find.byTooltip('Назад'));
+    await tester.pumpAndSettle();
+    expect(find.text('Без названий и доз'), findsOneWidget);
 
     await tapText(tester, 'Когда присылать');
     expect(find.text('День недели'), findsOneWidget);
     expect(find.textContaining('Следующая — вс,'), findsOneWidget);
-    await tapText(tester, 'Пн');
+    await tester.tap(find.bySemanticsLabel('понедельник'));
+    await tester.pumpAndSettle();
     expect(settings().digestWeekday, DateTime.monday);
     expect(find.textContaining('Следующая — пн,'), findsOneWidget);
     await tapText(tester, 'Каждый день');
@@ -125,11 +141,51 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('notifications blocked on the phone or not on the home screen', (
+    tester,
+  ) async {
+    final container = await openApp(
+      tester,
+      AppRoutes.settings,
+      access: NotificationAccess.blockedOnPhone,
+    );
+    expect(find.text('Запрещены на телефоне'), findsOneWidget);
+    await tapText(tester, 'Уведомления');
+    expect(find.text('Уведомления выключены на телефоне'), findsOneWidget);
+    expect(find.text('Открыть настройки'), findsOneWidget);
+    expect(find.text('Так выглядит сводка'), findsNothing);
+    // The choice below still changes.
+    await tapText(tester, 'Приём лекарств');
+    expect(
+      container
+          .read(appControllerProvider)
+          .requireValue
+          .settings
+          .intakeSchedule,
+      isFalse,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('iPhone in a Safari tab: how to add to the home screen', (
+    tester,
+  ) async {
+    await openApp(
+      tester,
+      AppRoutes.settingsNotifications,
+      access: NotificationAccess.iphoneNotOnHomeScreen,
+    );
+    expect(find.text('Уведомления на iPhone'), findsOneWidget);
+    expect(find.text('Как добавить'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a backup copy is saved to a file', (tester) async {
     final files = _FakeBackupFiles()..closeSheet = true;
     final container = await openApp(tester, AppRoutes.settings, files: files);
-    await tapText(tester, 'Сохранить данные');
-    expect(find.text('Сохранность данных'), findsOneWidget);
+    await tapText(tester, 'Резервная копия');
+    expect(find.text('Надёжнее — в облаке'), findsOneWidget);
+    expect(find.text('Последняя копия — не делали'), findsOneWidget);
     await tapText(tester, 'Создать копию');
     // The share sheet was closed: nothing saved, the screen stays.
     expect(find.text('Копия сохранена'), findsNothing);
@@ -138,6 +194,7 @@ void main() {
     files.closeSheet = false;
     await tapText(tester, 'Создать копию');
     expect(find.text('Копия сохранена'), findsOneWidget);
+    expect(find.textContaining('· сегодня, '), findsOneWidget);
     expect(
       files.saved.keys.single,
       matches(RegExp(r'^aptechkin-\d{4}-\d{2}-\d{2}\.json$')),
@@ -151,7 +208,6 @@ void main() {
     expect(BackupStore.lastSavedAt.value, isNotNull);
 
     await tapText(tester, 'Готово');
-    expect(find.text('Данные только на этом телефоне'), findsNothing);
     expect(find.text('Сегодня'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -229,7 +285,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('dark filters scroll, remain legible and location reset works', (
+  testWidgets('filters scroll, remain legible and location reset works', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(360, 740);
@@ -239,9 +295,6 @@ void main() {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     await container.read(appControllerProvider.future);
-    await container
-        .read(appControllerProvider.notifier)
-        .updateSettings(const AppSettings(appearance: AppAppearance.dark));
     appRouter.go('/inventory');
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -320,11 +373,9 @@ void main() {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     await container.read(appControllerProvider.future);
-    await container
-        .read(appControllerProvider.notifier)
-        .updateSettings(
-          const AppSettings(appearance: AppAppearance.dark, textScale: 1.3),
-        );
+    // The phone's large text (iOS «Размер текста»).
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     appRouter.go('/inventory');
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -346,7 +397,7 @@ void main() {
     expect(tester.takeException(), isNull);
     for (final route in [
       AppRoutes.settings,
-      AppRoutes.settingsAppearance,
+      AppRoutes.settingsLockScreen,
       AppRoutes.settingsNotifications,
       AppRoutes.settingsDigest,
       AppRoutes.settingsThresholds,

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:aptechka/app/routes.dart';
 import 'package:aptechka/core/design/design.dart';
+import 'package:aptechka/core/platform/app_settings.dart';
 import 'package:aptechka/core/platform/web_launch.dart';
 import 'package:aptechka/core/ui/app_button.dart';
 import 'package:aptechka/core/utils/date_labels.dart';
@@ -35,6 +36,7 @@ class NotificationsPromptScreen extends ConsumerWidget {
       final controller = ref.read(appControllerProvider.notifier);
       final settings = ref.read(appControllerProvider).requireValue.settings;
       await controller.updateSettings(settings.copyWith(expiryAlerts: true));
+      await requestNotificationPermission();
     }
     if (!context.mounted) return;
     context.canPop() ? context.pop() : context.go(AppRoutes.inventory);
@@ -113,9 +115,10 @@ class NotificationsPromptScreen extends ConsumerWidget {
                 child: Column(
                   children: [
                     OnboardingText(
+                      // Line breaks as in Figma (685:1080, 1356:16667).
                       title: safari
-                          ? 'Уведомления на iPhone'
-                          : 'Не пропустите важное',
+                          ? 'Уведомления\nна iPhone'
+                          : 'Не пропустите\nважное',
                       text: safari
                           ? 'Safari присылает их, только если открыть '
                                 'Аптечкин с экрана «Домой»'

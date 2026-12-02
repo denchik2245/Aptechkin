@@ -63,6 +63,9 @@ class ExpirySummary extends StatelessWidget {
         item(empty ? 'status-empty-16' : 'status-ok-18', okLabel, 6),
     ];
     return Column(
+      // As tall as its two lines: in the onboarding hero (685:980) it sits
+      // in a 446 pt Stack and would otherwise stretch to fill it.
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(

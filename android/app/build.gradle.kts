@@ -6,7 +6,8 @@ plugins {
 
 android {
     namespace = "ru.aptechkin.app"
-    compileSdk = flutter.compileSdkVersion
+    // permission_handler_android 14 needs 37; Flutter defaults to 36.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
