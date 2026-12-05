@@ -17,6 +17,24 @@
     if (param === 'auto') localStorage.removeItem('aptechkin.wasm');
     choice = localStorage.getItem('aptechkin.wasm');
   } catch (e) {}
+  // Drawing resolution, to test smoothness on iPhone: Flutter draws every
+  // frame itself, and at the iPhone's 3x it is ~3 million pixels per frame.
+  //   ?dpr=2    — draw at 2x (2.25 times fewer pixels), ?dpr=1.5 — 1.5x,
+  //   ?dpr=0    — back to the screen's own density.
+  // Remembered on this device; only ever lowers the density.
+  try {
+    var dpr = new URLSearchParams(location.search).get('dpr');
+    if (dpr === '0') localStorage.removeItem('aptechkin.dpr');
+    else if (dpr && Number(dpr) >= 1) localStorage.setItem('aptechkin.dpr', dpr);
+    var cap = Number(localStorage.getItem('aptechkin.dpr'));
+    var screenDpr = window.devicePixelRatio;
+    if (cap >= 1 && cap < screenDpr) {
+      Object.defineProperty(window, 'devicePixelRatio', {
+        configurable: true,
+        get: function () { return cap; },
+      });
+    }
+  } catch (e) {}
   var config = {};
   if (choice === '1') config.wasmAllowList = { webkit: true, blink: true, gecko: true };
   if (choice === '0') config.wasmAllowList = { webkit: false, blink: false, gecko: false };

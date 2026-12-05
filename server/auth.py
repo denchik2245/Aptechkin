@@ -56,11 +56,12 @@ CREATE TABLE IF NOT EXISTS identities (
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   token_hash TEXT NOT NULL UNIQUE, csrf_hash TEXT NOT NULL, created_at INTEGER NOT NULL,
-  expires_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, device TEXT NOT NULL
+  expires_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, device TEXT NOT NULL,
+  authenticated_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS email_challenges (
   id TEXT PRIMARY KEY, email TEXT NOT NULL, code_hash TEXT NOT NULL, binding_hash TEXT NOT NULL,
-  purpose TEXT NOT NULL CHECK(purpose IN ('signin','link')), session_id TEXT,
+  purpose TEXT NOT NULL CHECK(purpose IN ('signin','link','reauth')), session_id TEXT,
   created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
   consumed INTEGER NOT NULL DEFAULT 0
 );
@@ -72,6 +73,22 @@ CREATE TABLE IF NOT EXISTS oauth_challenges (
 CREATE TABLE IF NOT EXISTS rate_events (key_hash TEXT NOT NULL, occurred_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS rate_events_key ON rate_events(key_hash, occurred_at);
 '''
+SCHEMA_VERSION = 2
+
+
+def migrate(db):
+    """Brings a development database created by an earlier version up to date."""
+    version = db.execute('PRAGMA user_version').fetchone()[0]
+    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if version < 2 and 'sessions' in tables:
+        columns = {row[1] for row in db.execute('PRAGMA table_info(sessions)')}
+        if 'authenticated_at' not in columns:
+            db.execute('ALTER TABLE sessions ADD COLUMN authenticated_at INTEGER NOT NULL DEFAULT 0')
+            db.execute('UPDATE sessions SET authenticated_at=created_at')
+        # One-time codes live ten minutes; the table is recreated with the 'reauth' purpose.
+        db.execute('DROP TABLE IF EXISTS email_challenges')
+    db.executescript(SCHEMA)
+    db.execute(f'PRAGMA user_version = {SCHEMA_VERSION}')
 
 
 class YandexClient:
@@ -103,7 +120,7 @@ class AuthService:
         self.config = config
         self.db = sqlite3.connect(config.database, isolation_level=None)
         self.db.row_factory = sqlite3.Row
-        self.db.executescript(SCHEMA)
+        migrate(self.db)
         self.delivery = delivery
         self.yandex = yandex or YandexClient(config)
         self.now = now or (lambda: int(time.time()))
@@ -129,7 +146,7 @@ class AuthService:
                                   (self.digest('session', token),)).fetchone()
         if not session or session['expires_at'] <= self.now() or session['last_seen_at'] < self.now() - 7 * 86400:
             raise ApiError(401, 'session_expired')
-        if fresh and session['created_at'] < self.now() - 600:
+        if fresh and session['authenticated_at'] < self.now() - 600:
             raise ApiError(401, 'reauthentication_required')
         return session
 
@@ -137,7 +154,7 @@ class AuthService:
         if session_id is None:
             return None
         session = self.db.execute('SELECT * FROM sessions WHERE id=?', (session_id,)).fetchone()
-        if not session or session['expires_at'] <= self.now() or session['created_at'] < self.now() - 600:
+        if not session or session['expires_at'] <= self.now() or session['authenticated_at'] < self.now() - 600:
             raise ApiError(401, 'reauthentication_required')
         return session
 
@@ -162,6 +179,16 @@ class AuthService:
                 self.db.execute('INSERT INTO rate_events VALUES (?, ?)', (key, now))
 
     def email_start(self, email: str, ip: str, *, purpose='signin', token=''):
+        reauth_session = None
+        if purpose == 'reauth':
+            # Confirms the person at an open session again (before deletion or
+            # linking). The address is the account's own, never the client's.
+            reauth_session = self._session(token)
+            row = self.db.execute("SELECT subject FROM identities WHERE account_id=? AND provider='email'",
+                                  (reauth_session['account_id'],)).fetchone()
+            if not row:
+                raise ApiError(409, 'email_identity_missing')
+            email = row['subject']
         if not isinstance(email, str):
             raise ApiError(400, 'invalid_email')
         email = email.strip().lower()
@@ -173,9 +200,9 @@ class AuthService:
         # Demo transport can NEVER be used to bypass proof of a real mailbox.
         if self.config.dev_delivery and domain != 'example.test':
             raise ApiError(400, 'development_requires_test_address')
-        if purpose not in ('signin', 'link'):
+        if purpose not in ('signin', 'link', 'reauth'):
             raise ApiError(400, 'invalid_purpose')
-        session = self._session(token, fresh=True) if purpose == 'link' else None
+        session = self._session(token, fresh=True) if purpose == 'link' else reauth_session
         if not self.config.dev_delivery and self.delivery is None:
             raise ApiError(503, 'mail_transport_not_configured')
         self._rate_limit(email, ip)
@@ -220,8 +247,8 @@ class AuthService:
     def _issue(self, account_id, device):
         token, csrf, session_id = secrets.token_urlsafe(32), secrets.token_urlsafe(32), str(uuid.uuid4())
         now = self.now()
-        self.db.execute('INSERT INTO sessions VALUES (?,?,?,?,?,?,?,?)',
-                        (session_id, account_id, self.digest('session', token), self.digest('csrf', csrf), now, now + 30 * 86400, now, str(device)[:80]))
+        self.db.execute('INSERT INTO sessions(id,account_id,token_hash,csrf_hash,created_at,expires_at,last_seen_at,device,authenticated_at) VALUES (?,?,?,?,?,?,?,?,?)',
+                        (session_id, account_id, self.digest('session', token), self.digest('csrf', csrf), now, now + 30 * 86400, now, str(device)[:80], now))
         return {'accountId': account_id, 'sessionId': session_id, 'sessionToken': token, 'csrfToken': csrf}
 
     def email_verify(self, challenge: str, binding: str, code: str, *, device='Development device'):
@@ -236,6 +263,15 @@ class AuthService:
             if not hmac.compare_digest(row['code_hash'], self.digest('otp', f'{challenge}:{code}')):
                 self.db.execute('UPDATE email_challenges SET attempts=attempts+1 WHERE id=?', (challenge,))
                 error = ApiError(401, 'invalid_or_expired_code')
+            elif row['purpose'] == 'reauth':
+                session = self.db.execute('SELECT * FROM sessions WHERE id=?', (row['session_id'],)).fetchone()
+                owner = self.db.execute("SELECT account_id FROM identities WHERE provider='email' AND subject=?",
+                                        (row['email'],)).fetchone()
+                if not session or session['expires_at'] <= self.now() or not owner or owner['account_id'] != session['account_id']:
+                    error = ApiError(401, 'session_expired')
+                else:
+                    self.db.execute('UPDATE sessions SET authenticated_at=? WHERE id=?', (self.now(), session['id']))
+                    result = {'accountId': session['account_id'], 'reauthenticated': True}
             else:
                 session = self._challenge_session(row['session_id'])
                 try:
@@ -287,8 +323,16 @@ class AuthService:
         self.db.execute('UPDATE sessions SET last_seen_at=? WHERE id=?', (self.now(), session['id']))
         account = self.db.execute('SELECT * FROM accounts WHERE id=?', (session['account_id'],)).fetchone()
         identities = self.db.execute('SELECT provider,subject FROM identities WHERE account_id=?', (session['account_id'],)).fetchall()
-        return {'id': account['id'], 'name': account['name'], 'identities': [dict(item) for item in identities],
+        return {'id': account['id'], 'name': account['name'], 'createdAt': account['created_at'],
+                'identities': [dict(item) for item in identities],
                 'cloudEnabled': False, 'mode': 'development'}
+
+    def rename(self, token, name):
+        session = self._session(token)
+        if not isinstance(name, str) or not 0 < len(name.strip()) <= 40:
+            raise ApiError(400, 'invalid_name')
+        self.db.execute('UPDATE accounts SET name=? WHERE id=?', (name.strip(), session['account_id']))
+        return self.me(token)
 
     def csrf(self, token):
         session = self._session(token)

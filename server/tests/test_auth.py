@@ -161,6 +161,64 @@ class AuthTests(unittest.TestCase):
         self.assertEqual(response['error'], 'health_data_processing_not_enabled')
         self.assertIn('Cache-Control: no-store', headers)
 
+    def test_rename_trims_and_rejects_empty_or_long_names(self):
+        signed = self.login()
+        self.assertEqual(self.service.rename(signed['sessionToken'], '  Анна ')['name'], 'Анна')
+        self.error('invalid_name', lambda: self.service.rename(signed['sessionToken'], '   '))
+        self.error('invalid_name', lambda: self.service.rename(signed['sessionToken'], 'А' * 41))
+        self.assertEqual(self.service.me(signed['sessionToken'])['name'], 'Анна')
+
+    def test_reauth_refreshes_the_same_session_with_the_accounts_own_address(self):
+        signed = self.login()
+        token = signed['sessionToken']
+        self.time += 601
+        self.error('reauthentication_required', lambda: self.service.delete_account(token))
+        challenge = self.service.email_start('bob@example.test', 'ip', purpose='reauth', token=token)
+        row = self.service.db.execute('SELECT email FROM email_challenges WHERE id=?', (challenge['challengeId'],)).fetchone()
+        self.assertEqual(row['email'], 'anna@example.test')
+        result = self.service.email_verify(challenge['challengeId'], challenge['binding'], challenge['devCode'])
+        self.assertEqual(result, {'accountId': signed['accountId'], 'reauthenticated': True})
+        self.assertEqual(len(self.service.sessions(token)), 1)
+        self.service.delete_account(token)
+        self.error('session_expired', lambda: self.service.me(token))
+
+    def test_reauth_needs_an_open_session(self):
+        self.error('session_expired', lambda: self.service.email_start('', 'ip', purpose='reauth', token='missing'))
+
+    def test_web_build_is_accepted_from_its_own_host_only(self):
+        _, response = self.request('/api/auth/email/start', {'email': 'anna@example.test'}, {'Origin': 'http://127.0.0.1:8030'})
+        self.assertIn('challengeId', response)
+        self.time += 61
+        _, response = self.request('/api/auth/email/start', {'email': 'anna@example.test'}, {'Origin': 'http://192.168.1.5:5180'})
+        self.assertEqual(response['error'], 'origin_rejected')
+
+    def test_browser_gets_the_session_only_as_an_httponly_cookie(self):
+        challenge = self.service.email_start('anna@example.test', 'ip')
+        body = {'challengeId': challenge['challengeId'], 'binding': challenge['binding'], 'code': challenge['devCode']}
+        headers, response = self.request('/api/auth/email/verify', body, {'Origin': 'http://127.0.0.1:8030'})
+        self.assertNotIn('sessionToken', response)
+        self.assertIn('csrfToken', response)
+        self.assertIn('aptechka_session=', headers)
+        self.assertIn('HttpOnly', headers)
+        self.time += 61
+        challenge = self.service.email_start('anna@example.test', 'ip')
+        body = {'challengeId': challenge['challengeId'], 'binding': challenge['binding'], 'code': challenge['devCode']}
+        _, response = self.request('/api/auth/email/verify', body)
+        self.assertIn('sessionToken', response)
+
+    def test_older_development_database_is_migrated(self):
+        import sqlite3
+        db = sqlite3.connect(':memory:')
+        db.executescript('''CREATE TABLE sessions (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
+            csrf_hash TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, device TEXT NOT NULL);
+            CREATE TABLE email_challenges (id TEXT PRIMARY KEY, purpose TEXT CHECK(purpose IN ('signin','link')));
+            INSERT INTO sessions VALUES ('s', 'a', 't', 'c', 5, 10, 5, 'd');''')
+        from server.auth import migrate
+        migrate(db)
+        self.assertEqual(db.execute('SELECT authenticated_at FROM sessions').fetchone()[0], 5)
+        self.assertIn('reauth', db.execute("SELECT sql FROM sqlite_master WHERE name='email_challenges'").fetchone()[0])
+        self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 2)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -6,6 +6,8 @@
 
 ## Запуск из корня проекта
 
+Проще всего — `tools/run_api.sh` (или конфигурация `account-api` в `.claude/launch.json`): pepper создаётся один раз в `server/.data/pepper`, код входа возвращается для адресов `@example.test`. Web-версия ходит сюда через `tools/serve_web.js` (`/api/*`, тот же Host). Вручную:
+
 ```bash
 export APP_PEPPER="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
 export APP_DEV_MAIL=1
@@ -20,18 +22,19 @@ python3 -m unittest discover -s server/tests -v
 
 ## Контракт API
 
-Все POST принимают JSON, ответы — JSON с `Cache-Control: no-store`. Ошибки: `{"error":"machine_readable_code"}`. Нет wildcard CORS; браузерные запросы должны идти с того же origin. Flutter web на другом порту намеренно не подключён. Нативный клиент использует Bearer, браузер — HttpOnly cookie.
+Все POST принимают JSON, ответы — JSON с `Cache-Control: no-store`. Ошибки: `{"error":"machine_readable_code"}`. Нет wildcard CORS; браузерный POST принимается, если Origin совпадает с `http://<Host>` (web-сборка через прокси `tools/serve_web.js`), с `http://127.0.0.1:<порт>` или с `APP_ALLOWED_ORIGINS` (через запятую). Нативный клиент использует Bearer, браузер — HttpOnly cookie.
 
 | Метод и маршрут | Тело / результат |
 | --- | --- |
 | GET `/api/health` | Development и `cloudEnabled:false` |
 | GET `/api/auth/providers` | RU-политика и фактически настроенные провайдеры |
-| POST `/api/auth/email/start` | `email`, `purpose:signin\|link`; возвращает `challengeId`, `binding`, TTL 600, retry 60 |
-| POST `/api/auth/email/verify` | `challengeId`, `binding`, `code`, необязательный `device`; возвращает ID аккаунта/сеанса, токен и CSRF либо результат привязки |
+| POST `/api/auth/email/start` | `email`, `purpose:signin\|link\|reauth`; возвращает `challengeId`, `binding`, TTL 600, retry 60. `reauth` — с сеансом и CSRF, адрес берётся из аккаунта, `email` не учитывается |
+| POST `/api/auth/email/verify` | `challengeId`, `binding`, `code`, необязательный `device`; возвращает ID аккаунта/сеанса, токен и CSRF либо результат привязки или `reauthenticated` (текущий сеанс снова «свежий»). Запросу с Origin (браузер) токен в теле не отдаётся — только HttpOnly cookie |
 | POST `/api/auth/yandex/start` | `purpose:signin\|link`; возвращает `authorizationUrl`, устанавливает привязку в HttpOnly SameSite=Lax cookie |
 | GET `/api/auth/yandex/callback` | `state`, `code`; сверяет cookie, меняет код через сервер, проверяет ID и client_id, устанавливает сессию |
 | GET `/api/account` | Собственный аккаунт и идентификаторы |
 | GET `/api/account/csrf` | Новый CSRF для текущей сессии; прежний аннулируется, нужен после callback/reload |
+| POST `/api/account/name` | `name` 1–40 символов; возвращает аккаунт |
 | GET `/api/account/sessions` | Только собственные действующие сеансы |
 | POST `/api/account/sessions/revoke` | `sessionId`; чужой сеанс не отзывается |
 | POST `/api/account/identities/unlink` | `provider`; свежий вход, последний способ защищён |

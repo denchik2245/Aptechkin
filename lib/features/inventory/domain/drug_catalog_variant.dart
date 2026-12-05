@@ -12,7 +12,7 @@ class DrugCatalogVariant {
   final List<DrugCatalogEntry> entries;
   DrugCatalogEntry get entry => entries.first;
   bool get isAmbiguous => entries.length > 1;
-  DrugPackageLabel get package => describeDrugPackage(entry);
+  late final DrugPackageLabel package = describeDrugPackage(entry);
 }
 
 String _textKey(String value) =>

@@ -24,8 +24,8 @@ def smtp_delivery(email, code):
         client.send_message(message)
 
 
-def handler_for(service: AuthService, port: int):
-    allowed_origin = f'http://127.0.0.1:{port}'
+def handler_for(service: AuthService, port: int, extra_origins=()):
+    allowed_origins = {f'http://127.0.0.1:{port}', *extra_origins}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -55,10 +55,14 @@ def handler_for(service: AuthService, port: int):
             self.end_headers()
             self.wfile.write(payload)
 
-        def _session_response(self, result, *, callback=False):
+        def _session_response(self, result, *, callback=False, browser=False):
             cookies = []
             if 'sessionToken' in result:
                 cookies.append(f"aptechka_session={result['sessionToken']}; HttpOnly; SameSite=Strict; Path=/api; Max-Age=2592000")
+            if browser:
+                # A page gets the session only as the HttpOnly cookie; the bearer
+                # token in the body is for native clients, which send no Origin.
+                result = {key: value for key, value in result.items() if key != 'sessionToken'}
             if callback:
                 cookies.append('aptechka_oauth=; HttpOnly; SameSite=Lax; Path=/api/auth/yandex/callback; Max-Age=0')
                 result = {key: value for key, value in result.items() if key not in ('sessionToken', 'csrfToken')}
@@ -99,7 +103,11 @@ def handler_for(service: AuthService, port: int):
             try:
                 # No wildcard CORS, redirects, or trust in X-Forwarded-For at this layer.
                 origin = self.headers.get('Origin')
-                if origin is not None and origin != allowed_origin:
+                # The web build reaches the API through tools/serve_web.js on its own
+                # origin (the proxy keeps Host), so a page is accepted from the host it
+                # was requested at. Native clients send no Origin.
+                same_host = origin == f"http://{self.headers.get('Host', '')}"
+                if origin is not None and origin not in allowed_origins and not same_host:
                     raise ApiError(403, 'origin_rejected')
                 if self.headers.get('Content-Type', '').split(';')[0] != 'application/json':
                     raise ApiError(415, 'json_required')
@@ -110,7 +118,7 @@ def handler_for(service: AuthService, port: int):
                 if not isinstance(body, dict):
                     raise ApiError(400, 'invalid_json')
                 path, token = urlparse(self.path).path, self._token()
-                protected = path.startswith('/api/account') or path == '/api/auth/logout' or body.get('purpose') == 'link'
+                protected = path.startswith('/api/account') or path == '/api/auth/logout' or body.get('purpose') in ('link', 'reauth')
                 if protected:
                     service.require_csrf(token, self.headers.get('X-CSRF-Token', ''))
                 service.cleanup()
@@ -118,7 +126,7 @@ def handler_for(service: AuthService, port: int):
                     self._response(200, service.email_start(body.get('email'), self.client_address[0], purpose=body.get('purpose', 'signin'), token=token))
                 elif path == '/api/auth/email/verify':
                     result = service.email_verify(body['challengeId'], body['binding'], body['code'], device=body.get('device', 'Development device'))
-                    self._session_response(result)
+                    self._session_response(result, browser=origin is not None)
                 elif path == '/api/auth/yandex/start':
                     if body.get('purpose', 'signin') not in ('signin', 'link'):
                         raise ApiError(400, 'invalid_purpose')
@@ -130,6 +138,8 @@ def handler_for(service: AuthService, port: int):
                     session = service._session(token)
                     service.revoke(token, session['id'])
                     self._response(200, {'signedOut': True}, ['aptechka_session=; HttpOnly; SameSite=Strict; Path=/api; Max-Age=0'])
+                elif path == '/api/account/name':
+                    self._response(200, service.rename(token, body.get('name')))
                 elif path == '/api/account/sessions/revoke':
                     service.revoke(token, body['sessionId'])
                     self._response(200, {'revoked': True})
@@ -172,7 +182,8 @@ def main():
     service = AuthService(config, delivery=delivery)
     database.chmod(0o600)
     # This adapter deliberately cannot be bound publicly. It is not a production service.
-    server = HTTPServer(('127.0.0.1', port), handler_for(service, port))
+    origins = tuple(item.strip() for item in os.environ.get('APP_ALLOWED_ORIGINS', '').split(',') if item.strip())
+    server = HTTPServer(('127.0.0.1', port), handler_for(service, port, origins))
     print(f'Development account API: http://127.0.0.1:{port} (cloud storage disabled)', flush=True)
     try:
         server.serve_forever()

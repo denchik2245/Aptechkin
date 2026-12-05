@@ -4,8 +4,18 @@
     {
       "name": "web-release",
       "runtimeExecutable": "node",
-      "runtimeArgs": ["tools/serve_web.js"],
+      "runtimeArgs": [
+        "tools/serve_web.js"
+      ],
       "port": 5180
+    },
+    {
+      "name": "account-api",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "tools/run_api.sh"
+      ],
+      "port": 8030
     }
   ]
 }

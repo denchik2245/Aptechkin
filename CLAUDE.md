@@ -14,7 +14,7 @@ Flutter SDK лежит в `.tooling/flutter` (не в Git, не в PATH):
 ./.tooling/flutter/bin/flutter build web --release --wasm --no-web-resources-cdn
 ```
 
-`--no-web-resources-cdn`: движок CanvasKit отдаём сами, а не с gstatic.com (из России может быть медленно или недоступно). `--wasm` собирает и WebAssembly, и JS: Chrome берёт WebAssembly, Safari на iPhone — JS, пока не открыть сайт с `?wasm=1` (`?wasm=0` — JS везде, `?wasm=auto` — как решит Flutter; запоминается на устройстве, см. `web/flutter_bootstrap.js`).
+`--no-web-resources-cdn`: движок CanvasKit отдаём сами, а не с gstatic.com (из России может быть медленно или недоступно). `--wasm` собирает и WebAssembly, и JS: Chrome берёт WebAssembly, Safari на iPhone — JS, пока не открыть сайт с `?wasm=1` (`?wasm=0` — JS везде, `?wasm=auto` — как решит Flutter; запоминается на устройстве, см. `web/flutter_bootstrap.js`). Там же `?dpr=2` / `?dpr=1.5` — рисовать с меньшей плотностью (проверка плавности на iPhone), `?dpr=0` — как у экрана; `?fps=1` — счётчик кадров внизу слева (`FrameMeter`).
 
 APK (SDK тоже в `.tooling`, в PATH его нет; в `platforms/` есть копия `android-37.0` под именем `android-37` — её ищет `permission_handler_android`):
 
@@ -29,6 +29,8 @@ for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregi
 for (const k of await caches.keys()) await caches.delete(k);
 location.reload();
 ```
+
+Сервер аккаунтов для разработки (`server/`, Python без пакетов): конфигурация `account-api` (`tools/run_api.sh`, порт 8030). `web-release` передаёт ему `/api/*`, так что вход в web работает на том же адресе; код входа показывается для адресов `@example.test`. Android-сборке адрес сервера задаётся `--dart-define=APTECHKIN_API=http://<IP Mac>:5180/api/`. Тесты сервера: `python3 -m unittest discover -s server/tests`.
 
 Если проект переносили в другую папку и сборка пишет «Error reading …/flutter/lib/widgets.dart» — `flutter pub get` (в `.dart_tool` остался старый путь).
 

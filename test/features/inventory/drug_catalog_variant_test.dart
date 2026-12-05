@@ -1,4 +1,5 @@
 import 'package:aptechka/features/inventory/domain/drug_catalog_entry.dart';
+import 'package:aptechka/features/inventory/domain/drug_catalog_search.dart';
 import 'package:aptechka/features/inventory/domain/drug_catalog_variant.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -117,5 +118,41 @@ void main() {
       describeDrugPackage(record(package: 'УПАКОВКА по 2.5 шт')).quantity,
       isNull,
     );
+  });
+
+  test('steps over 115 variants are quick and pick the chosen package', () {
+    // «Ибупрофен» has 115 variants: the steps took 20 s on a Mac and 38 s
+    // on an iPhone when every list was recounted for each variant.
+    const forms = ['ТАБЛЕТКИ', 'СУСПЕНЗИЯ', 'КАПСУЛЫ', 'ГЕЛЬ', 'МАЗЬ'];
+    final variants = groupDrugCatalogVariants([
+      for (var i = 0; i < 115; i++)
+        record(
+          id: 'v$i',
+          form: forms[i % forms.length],
+          dosage: '${200 + (i % 4) * 100} мг',
+          package: '${1 + i % 3} x УПАКОВКА ЯЧЕЙКОВАЯ КОНТУРНАЯ по 10 шт',
+          manufacturer: 'Завод $i',
+        ),
+    ]);
+    expect(variants, hasLength(115));
+
+    final watch = Stopwatch()..start();
+    final open = DrugVariantSteps(variants);
+    expect(open.hasChoice, isTrue);
+    expect(open.forms, hasLength(5));
+    expect(open.result, isNull);
+    final chosen = DrugVariantSteps(
+      variants,
+      form: 'Таблетки',
+      dose: '300 мг',
+      size: '20 шт.',
+    );
+    expect(chosen.doses, ['200 мг', '300 мг', '400 мг', '500 мг']);
+    expect(chosen.sizes, ['10 шт.', '20 шт.', '30 шт.']);
+    final result = chosen.result!;
+    expect(shortDrugForm(result.entry.form), 'Таблетки');
+    expect(result.entry.dosage, '300 мг');
+    expect(drugVariantSize(result), '20 шт.');
+    expect(watch.elapsedMilliseconds, lessThan(500));
   });
 }

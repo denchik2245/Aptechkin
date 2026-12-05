@@ -2,6 +2,10 @@
 // Wi-Fi). Compresses text and wasm with gzip and answers 304 by ETag, so a
 // second launch does not download the ~12 MB again. Hosting must do the
 // same (see docs/progress/code.md, «Скорость web»).
+// /api/* goes to the development account server (server/, port 8030 or
+// API_PORT): the page and the API share one origin, so the session cookie
+// works in the browser and on a phone over Wi-Fi. Host is passed as is:
+// the server accepts a page only from the host it was requested at.
 const http = require('http'), fs = require('fs'), path = require('path'), zlib = require('zlib');
 const root = path.join(__dirname, '..', 'build', 'web');
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.ttf': 'font/ttf', '.otf': 'font/otf', '.css': 'text/css', '.txt': 'text/plain; charset=utf-8' };
@@ -9,7 +13,22 @@ const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
 const compressible = new Set(['.html', '.js', '.mjs', '.json', '.svg', '.wasm', '.ttf', '.otf', '.css', '.txt', '.symbols']);
 const gzipped = new Map(); // file → { mtime, body }
 
+const apiPort = Number(process.env.API_PORT || 8030);
+
+function proxyApi(req, res) {
+  const upstream = http.request({ host: '127.0.0.1', port: apiPort, path: req.url, method: req.method, headers: req.headers }, (answer) => {
+    res.writeHead(answer.statusCode, answer.headers);
+    answer.pipe(res);
+  });
+  upstream.on('error', () => {
+    res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ error: 'api_unavailable' }));
+  });
+  req.pipe(upstream);
+}
+
 http.createServer((req, res) => {
+  if (req.url === '/api' || req.url.startsWith('/api/')) return proxyApi(req, res);
   let file = path.join(root, decodeURIComponent(req.url.split('?')[0]));
   if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(root, 'index.html');
   const stat = fs.statSync(file);

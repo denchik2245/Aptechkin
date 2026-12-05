@@ -378,50 +378,53 @@ class DrugVariantSteps {
   final String? dose;
   final String? size;
 
+  // Every list below is worked out once per instance. They used to be
+  // getters calling one another for each variant: «Ибупрофен» (115
+  // variants) took 20 s on a Mac and 38 s on an iPhone to open.
+  late final List<String> _shortForms = [
+    for (final variant in variants) shortDrugForm(variant.entry.form),
+  ];
+
   /// «Таблетки 61», «Суспензия 21»: most packages first.
-  List<(String, int)> get forms {
+  late final List<(String, int)> forms = () {
     final counts = <String, int>{};
-    for (final variant in variants) {
-      final value = shortDrugForm(variant.entry.form);
+    for (final value in _shortForms) {
       counts[value] = (counts[value] ?? 0) + 1;
     }
     final list = [for (final e in counts.entries) (e.key, e.value)];
     list.sort((a, b) => b.$2.compareTo(a.$2));
     return list;
-  }
+  }();
 
-  String? get chosenForm => forms.length == 1 ? forms.single.$1 : form;
+  late final String? chosenForm = forms.length == 1 ? forms.single.$1 : form;
 
-  List<DrugCatalogVariant> get _ofForm => [
-    for (final variant in variants)
-      if (chosenForm == null || shortDrugForm(variant.entry.form) == chosenForm)
-        variant,
+  late final List<DrugCatalogVariant> _ofForm = [
+    for (var i = 0; i < variants.length; i++)
+      if (chosenForm == null || _shortForms[i] == chosenForm) variants[i],
   ];
 
   /// «200 мг», «400 мг» of the chosen form, smallest first.
-  List<String> get doses {
-    final values = {
-      for (final variant in _ofForm)
-        if (variant.entry.dosage.trim().isNotEmpty) variant.entry.dosage.trim(),
-    }.toList()..sort((a, b) => _numberIn(a).compareTo(_numberIn(b)));
-    return values;
-  }
+  late final List<String> doses = {
+    for (final variant in _ofForm)
+      if (variant.entry.dosage.trim().isNotEmpty) variant.entry.dosage.trim(),
+  }.toList()..sort((a, b) => _numberIn(a).compareTo(_numberIn(b)));
 
-  String? get chosenDose => doses.length <= 1 ? doses.firstOrNull : dose;
+  late final String? chosenDose = doses.length <= 1 ? doses.firstOrNull : dose;
 
-  List<DrugCatalogVariant> get _ofDose => [
+  late final List<DrugCatalogVariant> _ofDose = [
     for (final variant in _ofForm)
       if (chosenDose == null || variant.entry.dosage.trim() == chosenDose)
         variant,
   ];
 
+  late final List<String?> _sizesOfDose = [
+    for (final variant in _ofDose) drugVariantSize(variant),
+  ];
+
   /// «10 шт.», «20 шт.», smallest first.
-  List<String> get sizes {
-    final values = {
-      for (final variant in _ofDose) ?drugVariantSize(variant),
-    }.toList()..sort((a, b) => _numberIn(a).compareTo(_numberIn(b)));
-    return values;
-  }
+  late final List<String> sizes = {
+    for (final value in _sizesOfDose) ?value,
+  }.toList()..sort((a, b) => _numberIn(a).compareTo(_numberIn(b)));
 
   /// Steps on screen: one option means nothing to choose.
   bool get showForm => forms.length > 1;
@@ -443,10 +446,8 @@ class DrugVariantSteps {
     if (!showSize || size == null || size == otherSize) {
       return showSize && size == null ? null : candidates.first;
     }
-    return candidates.firstWhere(
-      (variant) => drugVariantSize(variant) == size,
-      orElse: () => candidates.first,
-    );
+    final index = _sizesOfDose.indexOf(size);
+    return index < 0 ? candidates.first : candidates[index];
   }
 
   static const otherSize = 'Другое';

@@ -1,5 +1,6 @@
 import 'package:aptechka/app/router.dart';
 import 'package:aptechka/core/theme/app_theme.dart';
+import 'package:aptechka/core/widgets/frame_meter.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -26,7 +27,7 @@ class AptechkaApp extends StatelessWidget {
         data: _withTopGap(
           MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
         ),
-        child: child!,
+        child: frameMeterRequested ? FrameMeter(child: child!) : child!,
       ),
       routerConfig: appRouter,
     );
