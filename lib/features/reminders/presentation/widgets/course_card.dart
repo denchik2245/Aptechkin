@@ -165,7 +165,7 @@ class FirstCourseImage extends StatelessWidget {
         maxHeight: 210,
         minHeight: 210,
         child: Image.asset(
-          'assets/illustrations/treatment/first-course.png',
+          'assets/illustrations/treatment/first-course.webp',
           width: 210,
           height: 210,
           fit: BoxFit.cover,

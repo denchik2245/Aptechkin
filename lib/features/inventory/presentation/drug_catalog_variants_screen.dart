@@ -67,10 +67,13 @@ class _DrugCatalogVariantsScreenState
   void _setGroup(DrugCatalogGroup group) {
     _group = group;
     _variants = group.variants;
-    // One package of this name: nothing to choose, straight to the form.
-    if (_variants.length == 1) {
+    // Nothing to choose (one package, or several alike): straight to the
+    // form. Before, «осталось выбрать упаковку» showed no choices at all.
+    final steps = _steps;
+    final result = steps.result;
+    if (!steps.hasChoice && result != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _choose(_variants.single, replace: true);
+        if (mounted) _choose(result, replace: true);
       });
     }
   }

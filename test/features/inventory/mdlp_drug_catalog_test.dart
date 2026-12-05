@@ -149,4 +149,20 @@ void main() {
     expect(normalizeDrugQuery('Називин 0,05%'), 'називин 0.05%');
     expect(normalizeDrugQuery('   '), '');
   });
+
+  test('the bundled catalog is stored in alphabetical order', () async {
+    // The app shows the file order in «Найти по названию» without sorting
+    // (tools/import_mdlp_catalog.py, sort_entries). After a new import this
+    // fails if the script and alphabetizeDrugEntries sort differently.
+    final entries = await fullCatalog.listAll();
+    final sorted = alphabetizeDrugEntries([...entries.reversed]);
+    var mismatch = -1;
+    for (var i = 0; i < entries.length; i++) {
+      if (!identical(entries[i], sorted[i])) {
+        mismatch = i;
+        break;
+      }
+    }
+    expect(mismatch, -1, reason: mismatch < 0 ? null : entries[mismatch].name);
+  });
 }

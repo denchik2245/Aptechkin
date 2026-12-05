@@ -232,7 +232,7 @@ class _EmptyKits extends StatelessWidget {
     child: SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 80, 16, 120),
       child: EmptyStateCard(
-        image: 'assets/illustrations/onboarding/empty-kits.png',
+        image: 'assets/illustrations/onboarding/empty-kits.webp',
         title: 'Создайте первую аптечку',
         text: 'Начните с одной аптечки. Остальные можно создать позже.',
         buttonLabel: 'Создать аптечку',

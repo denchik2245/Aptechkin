@@ -216,7 +216,7 @@ class _KitSearchScreenState extends ConsumerState<KitSearchScreen> {
                 Center(
                   child: EmptyStateCard(
                     image:
-                        'assets/illustrations/onboarding/empty-medicines.png',
+                        'assets/illustrations/onboarding/empty-medicines.webp',
                     imageZoom: 1.1146,
                     title: 'Ни в одной аптечке нет',
                     text: result.text,

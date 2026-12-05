@@ -11,16 +11,26 @@ Flutter SDK лежит в `.tooling/flutter` (не в Git, не в PATH):
 ```bash
 ./.tooling/flutter/bin/flutter analyze
 ./.tooling/flutter/bin/flutter test
-./.tooling/flutter/bin/flutter build web --release
+./.tooling/flutter/bin/flutter build web --release --wasm --no-web-resources-cdn
 ```
 
-Просмотр web-сборки: `.claude/launch.json` → конфигурация `web-release` (`node tools/serve_web.js`, порт 5180). После пересборки в браузере сбрасывать service worker и кэш, иначе показывается старая версия:
+`--no-web-resources-cdn`: движок CanvasKit отдаём сами, а не с gstatic.com (из России может быть медленно или недоступно). `--wasm` собирает и WebAssembly, и JS: Chrome берёт WebAssembly, Safari на iPhone — JS, пока не открыть сайт с `?wasm=1` (`?wasm=0` — JS везде, `?wasm=auto` — как решит Flutter; запоминается на устройстве, см. `web/flutter_bootstrap.js`).
+
+APK (SDK тоже в `.tooling`, в PATH его нет; в `platforms/` есть копия `android-37.0` под именем `android-37` — её ищет `permission_handler_android`):
+
+```bash
+ANDROID_HOME=$PWD/.tooling/android-sdk JAVA_HOME=$(/usr/libexec/java_home -v 17) ./.tooling/flutter/bin/flutter build apk --release
+```
+
+Просмотр web-сборки: `.claude/launch.json` → конфигурация `web-release` (`node tools/serve_web.js`, порт 5180; сервер сжимает файлы gzip и отвечает 304 по ETag, с телефона в той же Wi-Fi — `http://<IP Mac>:5180`). После пересборки в браузере сбрасывать service worker и кэш, иначе показывается старая версия:
 
 ```js
 for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
 for (const k of await caches.keys()) await caches.delete(k);
 location.reload();
 ```
+
+Если проект переносили в другую папку и сборка пишет «Error reading …/flutter/lib/widgets.dart» — `flutter pub get` (в `.dart_tool` остался старый путь).
 
 Чтобы пропустить онбординг в браузере: `localStorage.setItem('flutter.aptechka_onboarding_completed_v1','true')`.
 Если панель браузера скрыта, страница рисуется с задержкой, и скриншоты бывают устаревшими. В панели нет камеры, поэтому сканер там всегда показывает ошибку камеры.

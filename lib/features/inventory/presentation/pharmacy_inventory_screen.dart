@@ -250,7 +250,7 @@ class _PharmacyInventoryScreenState
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 80, 16, 132),
           child: EmptyStateCard(
-            image: 'assets/illustrations/onboarding/empty-medicines.png',
+            image: 'assets/illustrations/onboarding/empty-medicines.webp',
             imageZoom: 1.1146,
             title: 'Добавьте \nпервое лекарство',
             text:
@@ -441,59 +441,61 @@ class _PharmacyInventoryScreenState
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (_filter != InventoryFilter.all)
-                    ..._filterBlocks(
-                      state,
-                      kit,
-                      visible,
-                      card: card,
-                      hint: hint,
-                      action: action,
-                      warningDays: warningDays,
-                    )
-                  else if (visible.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 32),
-                      child: Column(
-                        children: [
-                          Text(
-                            'В этой аптечке ничего не найдено',
-                            textAlign: TextAlign.center,
-                            style: AppTypography.bodySmall.copyWith(
-                              color: context.palette.textSecondary,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          AppTextButton(
-                            label: 'Сбросить фильтры',
-                            color: context.palette.brandPrimary,
-                            onPressed: () => setState(() {
-                              _filter = InventoryFilter.all;
-                              _place = null;
-                            }),
-                          ),
-                        ],
+            // One list item per card, not one Column with all of them: the
+            // list builds and paints only the cards on screen. With 30–60
+            // medicines that made opening the kit and scrolling it slow in
+            // the web version on iPhone.
+            for (final item in <Widget>[
+              if (_filter != InventoryFilter.all)
+                ..._filterBlocks(
+                  state,
+                  kit,
+                  visible,
+                  card: card,
+                  hint: hint,
+                  action: action,
+                  warningDays: warningDays,
+                )
+              else if (visible.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 32),
+                  child: Column(
+                    children: [
+                      Text(
+                        'В этой аптечке ничего не найдено',
+                        textAlign: TextAlign.center,
+                        style: AppTypography.bodySmall.copyWith(
+                          color: context.palette.textSecondary,
+                        ),
                       ),
-                    )
-                  else if (grouped) ...[
-                    groupTitle('Требуют внимания'),
-                    ...attention.map(card),
-                    if (others.isNotEmpty) ...[
-                      groupTitle('Остальные'),
-                      ...others.map(card),
+                      const SizedBox(height: 8),
+                      AppTextButton(
+                        label: 'Сбросить фильтры',
+                        color: context.palette.brandPrimary,
+                        onPressed: () => setState(() {
+                          _filter = InventoryFilter.all;
+                          _place = null;
+                        }),
+                      ),
                     ],
-                  ] else ...[
-                    if (!filtered) const SizedBox(height: 12),
-                    ...visible.map(card),
-                  ],
+                  ),
+                )
+              else if (grouped) ...[
+                groupTitle('Требуют внимания'),
+                ...attention.map(card),
+                if (others.isNotEmpty) ...[
+                  groupTitle('Остальные'),
+                  ...others.map(card),
                 ],
+              ] else ...[
+                if (!filtered) const SizedBox(height: 12),
+                ...visible.map(card),
+              ],
+            ])
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: item,
               ),
-            ),
           ],
         ),
       ),
@@ -514,23 +516,23 @@ class _PharmacyInventoryScreenState
     if (visible.isEmpty) {
       final (image, zoom, title) = switch (_filter) {
         InventoryFilter.expired => (
-          'assets/illustrations/filters/no-expired.png',
+          'assets/illustrations/filters/no-expired.webp',
           1.0,
           'Просроченных лекарств нет',
         ),
         InventoryFilter.soon => (
-          'assets/illustrations/filters/no-expiring.png',
+          'assets/illustrations/filters/no-expiring.webp',
           1.0,
           'Нет лекарств с истекающим сроком',
         ),
         // Not in Figma: the same card for the other two filters.
         InventoryFilter.noDate => (
-          'assets/illustrations/filters/no-expired.png',
+          'assets/illustrations/filters/no-expired.webp',
           1.0,
           'У всех лекарств указан срок',
         ),
         InventoryFilter.empty || InventoryFilter.all => (
-          'assets/illustrations/onboarding/empty-medicines.png',
+          'assets/illustrations/onboarding/empty-medicines.webp',
           1.1146,
           'Все лекарства в наличии',
         ),

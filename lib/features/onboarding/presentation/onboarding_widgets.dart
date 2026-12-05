@@ -51,7 +51,7 @@ class HeroImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Image.asset(
-    'assets/illustrations/onboarding/$name.png',
+    'assets/illustrations/onboarding/$name.webp',
     width: size,
     height: size,
     fit: BoxFit.cover,

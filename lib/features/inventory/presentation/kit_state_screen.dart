@@ -229,7 +229,7 @@ class KitCategoryScreen extends ConsumerWidget {
             padding: _listPadding.copyWith(top: 8 + 115 + 66),
             child: Center(
               child: EmptyStateCard(
-                image: 'assets/illustrations/onboarding/empty-medicines.png',
+                image: 'assets/illustrations/onboarding/empty-medicines.webp',
                 imageZoom: 1.1146,
                 title: parsed.emptyTitle,
                 text: parsed.emptyText,

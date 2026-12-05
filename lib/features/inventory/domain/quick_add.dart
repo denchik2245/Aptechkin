@@ -60,7 +60,7 @@ QuickStock quickStockFor(DrugCatalogEntry entry) {
     ),
     StockMode.count => QuickStock(
       quantity: size ?? 1,
-      unit: countable ? catalogUnit : countUnitFor(form),
+      unit: countable ? catalogCountUnit(entry) : countUnitFor(form),
       tracksStock: true,
     ),
   };

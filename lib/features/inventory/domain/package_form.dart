@@ -72,10 +72,16 @@ const _levelStems = [
 /// drops, syrups, solutions, sprays and creams; none for devices.
 StockMode stockModeFor(String form, {String unit = ''}) {
   final text = form.toLowerCase();
+  final lowerUnit = unit.toLowerCase();
   if (_has(text, _deviceStems)) return StockMode.off;
   if (_has(text, _pieceStems)) return StockMode.count;
+  // «Порошок для приготовления раствора» counted in sachets or pieces is
+  // not a liquid: «раствор» below would make it a bottle.
+  if (_has(text, ['порош', 'гранул']) &&
+      (lowerUnit == 'шт.' || _has(lowerUnit, ['пакет', 'саше']))) {
+    return StockMode.count;
+  }
   if (_has(text, _levelStems)) return StockMode.level;
-  final lowerUnit = unit.toLowerCase();
   if (_has(lowerUnit, ['мл', 'флакон', 'тюбик'])) return StockMode.level;
   return StockMode.count;
 }

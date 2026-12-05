@@ -1,5 +1,6 @@
 import 'package:aptechka/app/router.dart';
 import 'package:aptechka/core/theme/app_theme.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
@@ -22,10 +23,26 @@ class AptechkaApp extends StatelessWidget {
       darkTheme: AppTheme.dark,
       themeMode: ThemeMode.light,
       builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+        data: _withTopGap(
+          MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+        ),
         child: child!,
       ),
       routerConfig: appRouter,
     );
   }
+}
+
+/// In Figma the nav bars sit under the iPhone status bar, and on a phone
+/// `SafeArea` keeps that gap. In a browser tab the page starts right under
+/// the address bar with no top inset, and the round buttons touched the top
+/// edge. Not in Figma: there the web version gets a 12 pt gap instead.
+const webTopGap = 12.0;
+
+MediaQueryData _withTopGap(MediaQueryData data) {
+  if (!kIsWeb || data.padding.top > 0) return data;
+  return data.copyWith(
+    padding: data.padding.copyWith(top: webTopGap),
+    viewPadding: data.viewPadding.copyWith(top: webTopGap),
+  );
 }

@@ -1,4 +1,7 @@
+import 'package:aptechka/features/inventory/domain/drug_catalog_entry.dart';
+import 'package:aptechka/features/inventory/domain/drug_catalog_variant.dart';
 import 'package:aptechka/features/inventory/domain/package_form.dart';
+import 'package:aptechka/features/inventory/domain/quick_add.dart';
 import 'package:aptechka/features/inventory/domain/package_status.dart';
 import 'package:aptechka/features/medicines/domain/medicine.dart';
 import 'package:aptechka/features/medicines/domain/stock_level.dart';
@@ -137,6 +140,43 @@ void main() {
       expect(legacy.noExpiry, isFalse);
       expect(legacy.stockLevel, isNull);
       expect(legacy.tracksStock, isTrue);
+    });
+  });
+
+  group('powder in sachets', () {
+    const teraflu = DrugCatalogEntry(
+      id: 'mdlp:teraflu',
+      gtin: '04600000000099',
+      name: 'ТераФлю',
+      activeIngredient: 'Парацетамол+фенилэфрин+фенирамин',
+      form: 'ПОРОШОК ДЛЯ ПРИГОТОВЛЕНИЯ РАСТВОРА ДЛЯ ПРИЕМА ВНУТРЬ',
+      dosage: '325 мг+10 мг+20 мг',
+      unit: 'шт.',
+      packageDescription: '10 x ПАКЕТИК по 11.600 г',
+    );
+
+    test('ТераФлю is 10 sachets, counted, not a bottle', () {
+      final package = describeDrugPackage(teraflu);
+      expect(package.title, '10 пакетиков');
+      expect(package.quantity, 10);
+      expect(catalogCountUnit(teraflu), 'пакетиков');
+      expect(stockModeFor(teraflu.form, unit: 'шт.'), StockMode.count);
+      expect(stockModeFor(teraflu.form, unit: 'пакетиков'), StockMode.count);
+      final quick = quickStockFor(teraflu);
+      expect(quick.quantity, 10);
+      expect(quick.unit, 'пакетиков');
+      expect(quick.stockLevel, isNull);
+      expect(formIcon(teraflu.form, unit: 'пакетиков'), 'form/powder');
+    });
+
+    test('powder for a suspension in a bottle stays a level', () {
+      expect(
+        stockModeFor(
+          'ПОРОШОК ДЛЯ ПРИГОТОВЛЕНИЯ СУСПЕНЗИИ ДЛЯ ПРИЕМА ВНУТРЬ',
+          unit: 'флаконов',
+        ),
+        StockMode.level,
+      );
     });
   });
 }

@@ -5,7 +5,6 @@ import 'package:aptechka/features/inventory/domain/drug_name_matching.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-final _gtinPattern = RegExp(r'^\d{14}$');
 
 /// Lower case, «ё» → «е», «,» → «.», and every run of spaces and the marks
 /// ® ™ + - – — becomes one space; leading and trailing spaces are trimmed
@@ -58,35 +57,68 @@ String drugNameSortKey(String name) {
 }
 
 List<DrugCatalogEntry> alphabetizeDrugEntries(List<DrugCatalogEntry> entries) {
-  // Keys are built once per row, not on each of the ~1.2 million comparisons.
-  final names = [for (final entry in entries) drugNameSortKey(entry.name)];
-  final variants = [
-    for (final entry in entries)
-      '${entry.form} ${entry.dosage} ${entry.manufacturer} '
-          '${entry.packageDescription}',
-  ];
+  // 74 791 rows share about 10 500 names: the names are sorted once, and
+  // rows compare by the name's rank, an int. The variant text is built only
+  // for rows whose names are equal. On the main thread of the web version
+  // this took about 120 ms of the ~350 ms the catalog needs to open.
+  final keys = <String, String>{};
+  for (final entry in entries) {
+    keys.putIfAbsent(entry.name, () => drugNameSortKey(entry.name));
+  }
+  final names = keys.keys.toList()
+    ..sort((a, b) {
+      final key = keys[a]!.compareTo(keys[b]!);
+      return key != 0 ? key : a.compareTo(b);
+    });
+  // Names with the same sort key share a rank, as before.
+  final rankOf = <String, int>{};
+  var rank = 0;
+  String? previous;
+  for (final name in names) {
+    final key = keys[name]!;
+    if (previous != null && key != previous) rank++;
+    rankOf[name] = rank;
+    previous = key;
+  }
+  final ranks = [for (final entry in entries) rankOf[entry.name]!];
+  final variants = List<String?>.filled(entries.length, null);
+  String variant(int i) => variants[i] ??=
+      '${entries[i].form} ${entries[i].dosage} ${entries[i].manufacturer} '
+      '${entries[i].packageDescription}';
   final order = List<int>.generate(entries.length, (i) => i)
     ..sort((a, b) {
-      final name = names[a].compareTo(names[b]);
+      final name = ranks[a].compareTo(ranks[b]);
       if (name != 0) return name;
       final status = (entries[a].isInactive ? 1 : 0).compareTo(
         entries[b].isInactive ? 1 : 0,
       );
       if (status != 0) return status;
-      final variant = variants[a].compareTo(variants[b]);
-      return variant != 0 ? variant : entries[a].id.compareTo(entries[b].id);
+      final text = variant(a).compareTo(variant(b));
+      return text != 0 ? text : entries[a].id.compareTo(entries[b].id);
     });
   return List<DrugCatalogEntry>.unmodifiable([
     for (final i in order) entries[i],
   ]);
 }
 
+const mdlpCatalogAsset = 'assets/drug_catalog/mdlp_catalog.json';
+
+/// Starts downloading the catalog file a moment after launch (5.8 MB, about
+/// 1.3 MB compressed). `rootBundle` keeps the text, so «Найти по названию»
+/// only parses it: on an iPhone the download alone took 4–5 s. Errors are
+/// ignored: the screen loads the file again and shows its own error.
+void warmUpDrugCatalog({Duration delay = const Duration(seconds: 2)}) {
+  Future<void>.delayed(delay, () async {
+    try {
+      await rootBundle.loadString(mdlpCatalogAsset);
+    } catch (_) {}
+  });
+}
+
 class MdlpDrugCatalogService implements DrugCatalogService {
   MdlpDrugCatalogService({Future<String> Function()? loadAsset})
     : _loadAsset =
-          loadAsset ??
-          (() =>
-              rootBundle.loadString('assets/drug_catalog/mdlp_catalog.json'));
+          loadAsset ?? (() => rootBundle.loadString(mdlpCatalogAsset));
 
   final Future<String> Function() _loadAsset;
   Future<_CatalogData>? _pending;
@@ -237,7 +269,13 @@ class _SearchIndex {
   final List<String> text;
 }
 
-_CatalogData _parseCatalog(String raw) {
+/// In the web version this runs on the interface thread (`compute` has no
+/// isolate there), so it pauses every [_rowsPerStep] rows and lets a frame
+/// through: the loading indicator keeps moving and «Закрыть» still works
+/// instead of the page freezing for a second on an iPhone.
+const _rowsPerStep = 5000;
+
+Future<_CatalogData> _parseCatalog(String raw) async {
   final data = jsonDecode(raw) as Map<String, dynamic>;
   const fields = [
     'gtin',
@@ -260,14 +298,18 @@ _CatalogData _parseCatalog(String raw) {
   final gtins = <String, DrugCatalogEntry>{};
   final metadata = data['metadata'] as Map<String, dynamic>;
   final sourceVersion = metadata['validDate'] as String;
-  for (final rawRow in data['entries'] as List) {
-    final row = (rawRow as List).cast<int>();
+  final rows = data['entries'] as List;
+  for (var index = 0; index < rows.length; index++) {
+    if (index > 0 && index % _rowsPerStep == 0) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    final row = (rows[index] as List).cast<int>();
     if (row.length != fields.length) {
       throw const FormatException('Повреждена запись справочника');
     }
     String cell(int column) => strings[row[column]];
     final gtin = cell(0);
-    if (!_gtinPattern.hasMatch(gtin) || gtins.containsKey(gtin)) {
+    if (!_isGtin(gtin) || gtins.containsKey(gtin)) {
       throw const FormatException('Повреждён GTIN справочника');
     }
     final entry = DrugCatalogEntry(
@@ -296,6 +338,40 @@ _CatalogData _parseCatalog(String raw) {
     metadata,
     entries,
     gtins,
-    alphabetizeDrugEntries(entries),
+    _alphabeticalOrder(data['alphabetical'], entries) ??
+        alphabetizeDrugEntries(entries),
   );
+}
+
+/// The order of «Найти по названию» as the file gives it: row numbers that
+/// `tools/import_mdlp_catalog.py` (`alphabetical_order`) wrote, so 74 791
+/// rows are not sorted when the catalog opens — in the web version that
+/// froze the screen for ~150 ms. A test checks that it matches
+/// [alphabetizeDrugEntries]. Null when the file has no such list or it is
+/// not a permutation of the rows: then the rows are sorted here.
+List<DrugCatalogEntry>? _alphabeticalOrder(
+  Object? order,
+  List<DrugCatalogEntry> entries,
+) {
+  if (order is! List || order.length != entries.length) return null;
+  final used = List<bool>.filled(entries.length, false);
+  final result = <DrugCatalogEntry>[];
+  for (final index in order) {
+    if (index is! int || index < 0 || index >= entries.length || used[index]) {
+      return null;
+    }
+    used[index] = true;
+    result.add(entries[index]);
+  }
+  return List.unmodifiable(result);
+}
+
+/// Fourteen digits; a loop instead of a regular expression, run 74 791 times.
+bool _isGtin(String value) {
+  if (value.length != 14) return false;
+  for (var i = 0; i < 14; i++) {
+    final unit = value.codeUnitAt(i);
+    if (unit < 0x30 || unit > 0x39) return false;
+  }
+  return true;
 }

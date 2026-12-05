@@ -273,7 +273,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     _name.text = entry.displayName;
     _dosage.text = entry.dosage;
     _form = entry.form;
-    _unit = entry.unit;
+    _unit = catalogCountUnit(entry);
     _fillPackage(entry);
   }
 
@@ -623,19 +623,22 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
         matched ? selected!.name : _name.text.trim(),
       );
       final kitName = state.kitById(kitId)?.name ?? '';
-      showAppToast(
-        context,
-        '$savedName добавлен в «$kitName»',
-        actionLabel: 'Ещё одно',
-        onAction: () => router.push(AppRoutes.scanner),
-      );
+      // Figma 685:1080: ask about notifications once, after the first save.
+      // The toast would cover the prompt's main button, so it is not shown
+      // then: the prompt is the next step anyway.
+      final prompt = OnboardingStore.shouldPromptNotifications;
+      if (!prompt) {
+        showAppToast(
+          context,
+          '$savedName добавлен в «$kitName»',
+          actionLabel: 'Ещё одно',
+          onAction: () => router.push(AppRoutes.scanner),
+        );
+      }
       await ref.read(appControllerProvider.notifier).selectPharmacy(kitId);
       router.go(AppRoutes.inventory);
       router.push(AppRoutes.medicine(id));
-      // Figma 685:1080: ask about notifications once, after the first save.
-      if (OnboardingStore.shouldPromptNotifications) {
-        router.push(AppRoutes.notificationsPrompt);
-      }
+      if (prompt) router.push(AppRoutes.notificationsPrompt);
     } finally {
       if (mounted) setState(() => _saving = false);
     }

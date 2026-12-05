@@ -111,9 +111,35 @@ DrugPackageLabel describeDrugPackage(DrugCatalogEntry entry) {
       );
     }
   }
+  // Powder and granules in sachets: «10 x ПАКЕТИК по 11.600 г» is
+  // 10 sachets (ТераФлю, Смекта, Энтерол — about 1 500 catalog rows).
+  final sachets = RegExp(
+    r'^(\d+)\s*[xх×]\s*(?:пакетик|пакет|саше|стик)',
+    caseSensitive: false,
+  ).firstMatch(entry.packageDescription.trim());
+  if (sachets != null && RegExp('порош|гранул').hasMatch(form)) {
+    final quantity = int.tryParse(sachets.group(1)!);
+    if (quantity != null && quantity > 0 && quantity <= 1000) {
+      return DrugPackageLabel(
+        russianCount(quantity, 'пакетик', 'пакетика', 'пакетиков'),
+        quantity: quantity,
+        quantityUnit: 'пакетиков',
+      );
+    }
+  }
   return DrugPackageLabel(
     entry.packageDescription.isEmpty
         ? 'Упаковка не указана'
         : entry.displayPackage,
   );
+}
+
+/// Unit to count a catalog package in: «пакетиков» for sachets the
+/// catalog lists in «шт.», otherwise the catalog unit.
+String catalogCountUnit(DrugCatalogEntry entry) {
+  final unit = entry.unit.trim();
+  final package = describeDrugPackage(entry);
+  return unit.toLowerCase() == 'шт.' && package.quantityUnit == 'пакетиков'
+      ? 'пакетиков'
+      : unit;
 }

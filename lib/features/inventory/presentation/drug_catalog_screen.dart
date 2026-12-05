@@ -311,13 +311,34 @@ class _DrugCatalogScreenState extends ConsumerState<DrugCatalogScreen> {
 
     final query = _query.text.trim();
     if (_loading) {
+      // Not in Figma: a spinner and the way out while the 74 791 rows load.
       gap(20);
       rows.add(
-        () => Text(
-          'Загружаем справочник…',
-          style: AppTypography.bodySmall.copyWith(color: palette.textSecondary),
+        () => Semantics(
+          liveRegion: true,
+          child: Row(
+            children: [
+              SizedBox.square(
+                dimension: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: palette.brandPrimary,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Загружаем справочник препаратов…',
+                  style: AppTypography.bodySmall.copyWith(
+                    color: palette.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       );
+      manual();
     } else if (_failed) {
       gap(20);
       rows.add(
@@ -392,7 +413,7 @@ class _DrugCatalogScreenState extends ConsumerState<DrugCatalogScreen> {
       rows.add(
         () => Center(
           child: EmptyStateCard(
-            image: 'assets/illustrations/onboarding/empty-medicines.png',
+            image: 'assets/illustrations/onboarding/empty-medicines.webp',
             imageZoom: 1.1146,
             title: 'Не нашли в справочнике',
             text:

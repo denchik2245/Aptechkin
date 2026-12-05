@@ -428,6 +428,11 @@ class DrugVariantSteps {
   bool get showDose => doses.length > 1;
   bool get showSize => sizes.length > 1;
 
+  /// Nothing to choose: one form, one dose and one size, even if the
+  /// catalog has several such packages (ТераФлю 325 мг — two GTINs with the
+  /// same 10 sachets). The screen then opens the form at once.
+  bool get hasChoice => showForm || showDose || showSize;
+
   /// The package to open: «Другое» size or a single one takes the first of
   /// the chosen form and dose.
   DrugCatalogVariant? get result {

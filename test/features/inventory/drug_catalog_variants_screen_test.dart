@@ -91,6 +91,7 @@ void main() {
     WidgetTester tester, {
     DrugCatalogService? catalog,
     String path = '/medicine/variants?name=лоперамид',
+    DrugCatalogGroup? initialGroup,
   }) async {
     SharedPreferences.setMockInitialValues(demoPreferences());
     final container = ProviderContainer(
@@ -113,7 +114,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    appRouter.push(path, extra: group);
+    appRouter.push(path, extra: initialGroup ?? group);
     await tester.pumpAndSettle();
     return container;
   }
@@ -142,6 +143,21 @@ void main() {
     await tester.tap(button);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('several alike packages open the form at once', (tester) async {
+    // Capsules 2 мг, 2 × 10: the same form, dose and size under two GTINs
+    // (as ТераФлю 325 мг) — no «осталось выбрать упаковку» without choices.
+    await mount(
+      tester,
+      initialGroup: DrugCatalogGroup(
+        key: 'лоперамид',
+        entries: _entries.take(2).toList(),
+      ),
+    );
+    expect(find.text('Новая упаковка'), findsOneWidget);
+    expect(find.byKey(const ValueKey('variants-next')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('steps: form chips with counts, one dose and size skipped', (
     tester,

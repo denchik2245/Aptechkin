@@ -141,6 +141,8 @@ String formIcon(String form, {String unit = ''}) {
   final text = '${form.toLowerCase()} ${unit.toLowerCase()}';
   bool has(List<String> stems) => stems.any(text.contains);
   if (has(['таблет', 'капсул', 'драже', 'пастил'])) return 'form/pills';
+  // Before liquids: «Порошок для приготовления раствора» is a powder.
+  if (has(['порош', 'гранул'])) return 'form/powder';
   if (has(['капл', 'сироп', 'суспенз', 'раствор', 'флакон', 'мл'])) {
     return 'form/drops';
   }

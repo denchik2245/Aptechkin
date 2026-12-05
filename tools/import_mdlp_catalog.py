@@ -29,6 +29,51 @@ def clean(value):
     return '' if value in ('~', '-', '—') else value
 
 
+# The order of «Найти по названию», the same as alphabetizeDrugEntries in
+# lib/features/inventory/data/mdlp_drug_catalog_service.dart, written to the
+# asset as "alphabetical" (row numbers): the app does not sort 74 791 rows
+# when the catalog opens (about 150 ms of a frozen screen in the web
+# version). The rows keep the source order: typo search breaks ties by it.
+# A test checks that the two orders agree.
+QUERY_SEPARATORS = (set('\u00ae\u2122+-\u2013\u2014')
+                    | set(' \t\n\x0b\x0c\r\xa0\u1680\u2028\u2029\u202f\u205f\u3000\ufeff')
+                    | {chr(code) for code in range(0x2000, 0x200B)})
+
+
+def normalize_drug_query(value):
+    """normalizeDrugQuery: lower case, ё → е, «,» → «.», separators → one space."""
+    out, space = [], False
+    for char in value.strip().lower():
+        if char in QUERY_SEPARATORS:
+            space = True
+            continue
+        if space:
+            out.append(' ')
+            space = False
+        out.append({'ё': 'е', ',': '.'}.get(char, char))
+    if space:
+        out.append(' ')
+    return ''.join(out)
+
+
+def drug_name_sort_key(name):
+    """drugNameSortKey: Russian names first, then Latin, then the rest."""
+    normalized = normalize_drug_query(name)
+    first = normalized[:1]
+    group = 0 if 'а' <= first <= 'я' else 1 if 'a' <= first <= 'z' else 2
+    return f'{group}:{normalized}'
+
+
+def alphabetical_order(pool, entries):
+    """Row numbers by name, then valid before inactive, then form, dose,
+    maker, package, GTIN."""
+    def key(index):
+        gtin, name, _, form, dosage, _, maker, package, _, status = (pool[i] for i in entries[index])
+        return (drug_name_sort_key(name), status == 'Недействующий',
+                f'{form} {dosage} {maker} {package}', gtin)
+    return sorted(range(len(entries)), key=key)
+
+
 def unit_for(form, package):
     # A count unit, NOT a dose or an assumed quantity in the user's package.
     form, package = form.upper(), package.upper()
@@ -115,7 +160,8 @@ def import_catalog(source: Path, passport: dict):
         'recordCount': len(entries), 'tradeNameCount': len(names), 'statuses': statuses,
         'coverage': 'Complete publisher snapshot of medicines subject to mandatory marking; not every GRLS registration',
         'doseField': 'prod_d_name', 'formField': 'prod_form_name',
-    }, 'strings': pool, 'entries': entries}
+    }, 'strings': pool, 'entries': entries,
+        'alphabetical': alphabetical_order(pool, entries)}
 
 
 def main():

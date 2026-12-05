@@ -506,7 +506,7 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
                   child: _stage == _Stage.intro
                       ? _InfoCard(
                           image:
-                              'assets/illustrations/scanner/camera-intro.png',
+                              'assets/illustrations/scanner/camera-intro.webp',
                           title: 'Сканируйте упаковку',
                           text:
                               'Прочитаем штрихкод или квадратный код на '
@@ -573,7 +573,7 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
         // changed in Safari, then the user tries again.
         final safari = denied && isIphoneSafariTab;
         return _InfoCard(
-          image: 'assets/illustrations/scanner/camera-denied.png',
+          image: 'assets/illustrations/scanner/camera-denied.webp',
           title: denied ? 'Нет доступа к камере' : 'Камера недоступна',
           text: safari
               ? 'Safari запретил камеру для этого сайта. Разрешите её в '

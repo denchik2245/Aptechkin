@@ -121,7 +121,9 @@ void main() {
       findsOneWidget,
     );
     await tester.tap(find.text('Добавить лекарство'));
-    await tester.pumpAndSettle();
+    // The catalog may still be loading: its spinner never settles.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     final catalog = tester.widget<DrugCatalogScreen>(
       find.byType(DrugCatalogScreen),
     );
