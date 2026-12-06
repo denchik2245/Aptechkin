@@ -288,14 +288,15 @@ class _IconPickerState extends State<_IconPicker> {
           ),
           const SizedBox(height: 8),
           // Figma 844:10306: each group is a row of 50 pt tiles, step 8,
-          // scrolling to the right past the screen edge.
-          LayoutBuilder(
-            builder: (context, constraints) => OverflowBox(
-              alignment: Alignment.centerLeft,
-              minWidth: constraints.maxWidth + AppSpacing.page,
-              maxWidth: constraints.maxWidth + AppSpacing.page,
-              child: SizedBox(
-                height: 50,
+          // scrolling to the right past the screen edge. The sheet scrolls,
+          // so the height is fixed: OverflowBox would take infinite height.
+          SizedBox(
+            height: 50,
+            child: LayoutBuilder(
+              builder: (context, constraints) => OverflowBox(
+                alignment: Alignment.centerLeft,
+                minWidth: constraints.maxWidth + AppSpacing.page,
+                maxWidth: constraints.maxWidth + AppSpacing.page,
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.only(right: AppSpacing.page),

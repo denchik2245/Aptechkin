@@ -1,5 +1,6 @@
 import 'package:aptechka/core/theme/app_theme.dart';
 import 'package:aptechka/features/onboarding/presentation/notifications_prompt_screen.dart';
+import 'package:aptechka/features/onboarding/presentation/onboarding_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -33,6 +34,11 @@ void main() {
     expect(find.text('Проверьте аптечку «Дом»'), findsOneWidget);
     expect(find.text('Включить уведомления'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    // Each push is a short card: a card stretched to the hero height
+    // covered the picture and the first push (a white sheet on Android).
+    for (final push in tester.widgetList(find.byType(PushPreview))) {
+      expect(tester.getSize(find.byWidget(push)).height, lessThan(200));
+    }
   });
 
   testWidgets('Safari tab on iPhone explains the home screen (1356:16667)', (

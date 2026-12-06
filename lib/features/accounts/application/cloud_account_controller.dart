@@ -83,7 +83,24 @@ class AccountController extends AsyncNotifier<AccountState> {
   Future<EmailChallenge> startReauth() =>
       _requireApi().startEmail('', purpose: EmailPurpose.reauth);
 
-  /// Checks the code; after sign-in loads and caches the account.
+  /// Sends a code that signs the current edition of the health-data
+  /// consent (`web/legal/health-consent.html`).
+  Future<EmailChallenge> startConsent() {
+    final version = state.asData?.value.account?.consentVersion;
+    if (version == null) {
+      throw const AccountApiException('health_data_processing_not_enabled');
+    }
+    return _guardSession(
+      () => _requireApi().startEmail(
+        '',
+        purpose: EmailPurpose.consent,
+        consentVersion: version,
+      ),
+    );
+  }
+
+  /// Checks the code; after sign-in or signing the consent loads and caches
+  /// the account (signing opens the cloud).
   Future<void> verify(EmailChallenge challenge, String code) async {
     final normalized = normalizeOneTimeCode(code);
     if (normalized == null) {
@@ -91,8 +108,14 @@ class AccountController extends AsyncNotifier<AccountState> {
     }
     final api = _requireApi();
     await api.verifyEmail(challenge, normalized);
-    if (challenge.purpose == EmailPurpose.signin) await _store(await api.me());
+    if (challenge.purpose != EmailPurpose.reauth) await _store(await api.me());
   }
+
+  /// Revokes the health-data consent; the server deletes the account's
+  /// copy of the kits. The kits stay on the phone — the caller releases
+  /// them (`CloudSyncController.leave(keepKits: true)`).
+  Future<void> revokeConsent() =>
+      _guardSession(() async => _store(await _requireApi().revokeConsent()));
 
   Future<void> rename(String name) async {
     final trimmed = name.trim();
@@ -126,9 +149,9 @@ class AccountController extends AsyncNotifier<AccountState> {
       _api ?? (throw const AccountApiException('network'));
 
   /// A lost session means the person is signed out: show that at once.
-  Future<void> _guardSession(Future<void> Function() action) async {
+  Future<T> _guardSession<T>(Future<T> Function() action) async {
     try {
-      await action();
+      return await action();
     } on AccountApiException catch (error) {
       if (error.sessionLost) {
         await _api?.forgetSession();

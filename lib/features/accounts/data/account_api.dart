@@ -33,18 +33,25 @@ class AccountApi {
 
   /// Sends a one-time code. For [EmailPurpose.reauth] the server picks the
   /// account's own address and [email] is ignored.
+  ///
+  /// For [EmailPurpose.consent] pass the [consentVersion] the person read:
+  /// the code signs that edition only.
   Future<EmailChallenge> startEmail(
     String email, {
     EmailPurpose purpose = EmailPurpose.signin,
+    String? consentVersion,
   }) async {
+    final ownAddress = purpose != EmailPurpose.signin;
     final body = await _post('auth/email/start', {
       'email': email.trim(),
       'purpose': purpose.name,
-    }, authorized: purpose == EmailPurpose.reauth);
+      if (purpose == EmailPurpose.consent)
+        'document': {'document': 'health', 'version': consentVersion},
+    }, authorized: ownAddress);
     return EmailChallenge(
       id: body['challengeId'] as String,
       binding: body['binding'] as String,
-      email: purpose == EmailPurpose.reauth ? '' : email.trim().toLowerCase(),
+      email: ownAddress ? '' : email.trim().toLowerCase(),
       purpose: purpose,
       retryAfter: Duration(seconds: body['retryAfter'] as int? ?? 60),
       devCode: body['devCode'] as String?,
@@ -59,7 +66,7 @@ class AccountApi {
       'binding': challenge.binding,
       'code': code,
       'device': device,
-    }, authorized: challenge.purpose == EmailPurpose.reauth);
+    }, authorized: challenge.purpose != EmailPurpose.signin);
     if (challenge.purpose == EmailPurpose.signin) {
       await sessions.write(
         StoredSession(
@@ -91,6 +98,11 @@ class AccountApi {
 
   Future<CloudAccount> rename(String name) async =>
       CloudAccount.fromServer(await _post('account/name', {'name': name}));
+
+  /// Revokes the health-data consent: the server deletes the account's
+  /// copy of the kits at once and answers with the account.
+  Future<CloudAccount> revokeConsent() async =>
+      CloudAccount.fromServer(await _post('account/consent/revoke', const {}));
 
   /// Ends the session on the server, then forgets it here.
   Future<void> signOut() async {

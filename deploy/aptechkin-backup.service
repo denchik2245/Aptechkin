@@ -1,0 +1,9 @@
+[Unit]
+Description=Aptechkin database backup
+
+[Service]
+Type=oneshot
+User=aptechkin
+Group=aptechkin
+EnvironmentFile=/etc/aptechkin/aptechkin.env
+ExecStart=/bin/sh /srv/aptechkin/app/deploy/backup.sh

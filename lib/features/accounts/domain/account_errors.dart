@@ -27,8 +27,12 @@ class AccountApiException implements Exception {
 /// Russian text for a server error code, for a field caption or a toast.
 String accountErrorText(String code) => switch (code) {
   'invalid_email' => 'Проверьте адрес почты',
-  'email_domain_not_enabled' || 'development_requires_test_address' =>
-    'Пока вход работает только с тестовыми адресами @example.test',
+  'development_requires_test_address' =>
+    'Тестовый сервер: вход только с адресами @example.test',
+  'email_domain_not_enabled' => 'Вход с этой почтой пока недоступен',
+  'consent_document_changed' =>
+    'Текст согласия обновился. Откройте экран ещё раз',
+  'health_data_processing_not_enabled' => 'Сохранение в облаке пока недоступно',
   'try_later' => 'Слишком много попыток. Попробуйте через минуту',
   'invalid_or_expired_code' => 'Код не подошёл или устарел. Запросите новый',
   'mail_transport_not_configured' ||

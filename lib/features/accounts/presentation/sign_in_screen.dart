@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:aptechka/app/routes.dart';
 import 'package:aptechka/core/design/design.dart';
+import 'package:aptechka/core/platform/legal_links.dart';
 import 'package:aptechka/core/ui/app_button.dart';
 import 'package:aptechka/core/ui/app_field.dart';
 import 'package:aptechka/core/ui/app_toast.dart';
@@ -111,9 +112,45 @@ class SignInScreen extends ConsumerWidget {
                 ),
               ),
             ),
+            const SizedBox(height: 8),
+            const LegalNote(),
           ],
         ),
       ],
+    );
+  }
+}
+
+/// «Входя, вы принимаете Пользовательское соглашение и Политику
+/// конфиденциальности» with both titles as links (not drawn in Figma).
+class LegalNote extends StatelessWidget {
+  const LegalNote({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final style = AppTypography.bodySmall.copyWith(
+      color: palette.textSecondary,
+    );
+    final link = AppTypography.bodySmall.copyWith(color: palette.brandPrimary);
+    Widget open(String label, LegalDocument document) => Semantics(
+      link: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => openLegal(context, document),
+        child: Text(label, style: link),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Wrap(
+        children: [
+          Text('Входя, вы принимаете ', style: style),
+          open('Пользовательское соглашение', LegalDocument.terms),
+          Text(' и ', style: style),
+          open('Политику конфиденциальности', LegalDocument.privacy),
+        ],
+      ),
     );
   }
 }
@@ -182,10 +219,13 @@ class _EmailSignInScreenState extends ConsumerState<EmailSignInScreen> {
     if (!done || !mounted) return;
     context.go(AppRoutes.settings);
     showAppToast(context, 'Вы вошли в аккаунт');
-    // «После входа выберете, какие аптечки сохранить» (1160:24930).
+    // «После входа выберете, какие аптечки сохранить» (1160:24930) — once
+    // the health-data consent is signed.
     final account = ref.read(accountProvider).asData?.value.account;
     if (account != null && account.cloudEnabled) {
       context.push(AppRoutes.settingsSaveKits);
+    } else if (account != null && account.needsConsent) {
+      context.push(AppRoutes.settingsConsent);
     }
   }
 
@@ -239,7 +279,7 @@ class _EmailSignInScreenState extends ConsumerState<EmailSignInScreen> {
           'ещё нет, он появится сам.',
     ),
     // Keys: a new field for the code, so it takes the focus itself.
-    _FieldBlock(
+    AccountFieldBlock(
       key: const ValueKey('email'),
       field: AppField(
         label: 'Почта',
@@ -257,6 +297,7 @@ class _EmailSignInScreenState extends ConsumerState<EmailSignInScreen> {
       error: _error,
     ),
     AppButton(label: 'Получить код', onPressed: _busy ? null : _send),
+    const LegalNote(),
   ];
 
   List<Widget> _codeStep(BuildContext context, EmailChallenge challenge) {
@@ -269,7 +310,7 @@ class _EmailSignInScreenState extends ConsumerState<EmailSignInScreen> {
             'Отправили на ${challenge.email}. Письмо может прийти через '
             'минуту — загляните и в «Спам».',
       ),
-      _FieldBlock(
+      AccountFieldBlock(
         key: const ValueKey('code'),
         field: AppField(
           label: 'Код',
@@ -321,8 +362,8 @@ class _EmailSignInScreenState extends ConsumerState<EmailSignInScreen> {
 }
 
 /// A form field with an error or a hint under it.
-class _FieldBlock extends StatelessWidget {
-  const _FieldBlock({
+class AccountFieldBlock extends StatelessWidget {
+  const AccountFieldBlock({
     required this.field,
     this.error,
     this.caption,

@@ -1,13 +1,13 @@
 import 'package:aptechka/core/widgets/app_icon_image.dart';
 import 'package:aptechka/app/app_info.dart';
 import 'package:aptechka/core/design/design.dart';
+import 'package:aptechka/core/platform/legal_links.dart';
 import 'package:aptechka/core/ui/settings_list.dart';
 import 'package:aptechka/features/settings/presentation/settings_page.dart';
 import 'package:flutter/material.dart';
 
-/// «Настройки / О приложении» (1161:25515). The legal rows have no icons;
-/// «Политика конфиденциальности» and «Пользовательское соглашение» wait for
-/// the documents, which are not written yet.
+/// «Настройки / О приложении» (1161:25515). The legal rows have no icons
+/// and open the site's pages (`web/legal/`); the consent row is not drawn.
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
 
@@ -54,6 +54,13 @@ class AboutScreen extends StatelessWidget {
         ),
         SettingsGroup(
           children: [
+            for (final document in LegalDocument.values)
+              SettingsRow(
+                title: document == LegalDocument.healthConsent
+                    ? 'Согласие на данные о здоровье'
+                    : document.title,
+                onTap: () => openLegal(context, document),
+              ),
             SettingsRow(
               title: 'Лицензии',
               onTap: () => showLicensePage(

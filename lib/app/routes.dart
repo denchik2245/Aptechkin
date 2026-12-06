@@ -32,6 +32,10 @@ abstract final class AppRoutes {
   /// «Сохранить аптечки в аккаунт» (1160:24930).
   static const settingsSaveKits = '/settings/account/save';
 
+  /// «Согласие на хранение в облаке» (not drawn): signing the health-data
+  /// consent with a code from the letter opens the cloud.
+  static const settingsConsent = '/settings/account/consent';
+
   static const search = '/search';
   static const scanner = '/scanner';
 

@@ -10,6 +10,10 @@ class CloudAccount {
     this.hasYandex = false,
     this.createdAt,
     this.cloudEnabled = false,
+    this.cloudOffered = false,
+    this.consentVersion,
+    this.consentSignedAt,
+    this.consentCurrent = false,
   });
 
   final String id;
@@ -25,6 +29,24 @@ class CloudAccount {
   /// the phone.
   final bool cloudEnabled;
 
+  /// The server keeps kits once the health-data consent is signed
+  /// (`cloudOffered`); [consentVersion] is the edition to sign.
+  final bool cloudOffered;
+  final String? consentVersion;
+
+  /// When the person signed the consent; `null` — not signed or revoked.
+  final DateTime? consentSignedAt;
+
+  /// The signed edition is the current one. An older one keeps the cloud
+  /// closed until the new edition is signed.
+  final bool consentCurrent;
+
+  /// The consent is signed (any edition) and can be revoked.
+  bool get consentSigned => consentSignedAt != null;
+
+  /// The cloud is offered but closed: sign (or sign again) to open it.
+  bool get needsConsent => cloudOffered && !cloudEnabled;
+
   /// Letter on the round avatar («А» for «Анна»); the address when the name
   /// is the server default.
   String get initial {
@@ -38,8 +60,7 @@ class CloudAccount {
 
   /// The line under the name: the address and the other sign-in methods
   /// («anna@example.test · Яндекс ID»).
-  String get methodsLabel =>
-      [?email, if (hasYandex) 'Яндекс ID'].join(' · ');
+  String get methodsLabel => [?email, if (hasYandex) 'Яндекс ID'].join(' · ');
 
   /// Name the server gives a new account until the person changes it.
   static const defaultName = 'Мой аккаунт';
@@ -51,6 +72,10 @@ class CloudAccount {
     hasYandex: hasYandex,
     createdAt: createdAt,
     cloudEnabled: cloudEnabled,
+    cloudOffered: cloudOffered,
+    consentVersion: consentVersion,
+    consentSignedAt: consentSignedAt,
+    consentCurrent: consentCurrent,
   );
 
   /// Parses `GET /api/account`.
@@ -63,6 +88,8 @@ class CloudAccount {
         .map((item) => item['subject'] as String?)
         .firstOrNull;
     final created = json['createdAt'];
+    final consent = json['healthConsent'];
+    final signed = consent is Map ? consent['signedAt'] : null;
     return CloudAccount(
       id: json['id'] as String,
       name: json['name'] as String,
@@ -72,6 +99,12 @@ class CloudAccount {
           ? DateTime.fromMillisecondsSinceEpoch(created * 1000)
           : null,
       cloudEnabled: json['cloudEnabled'] == true,
+      cloudOffered: json['cloudOffered'] == true,
+      consentVersion: json['healthConsentVersion'] as String?,
+      consentSignedAt: signed is int
+          ? DateTime.fromMillisecondsSinceEpoch(signed * 1000)
+          : null,
+      consentCurrent: consent is Map && consent['current'] == true,
     );
   }
 
@@ -82,6 +115,10 @@ class CloudAccount {
     'hasYandex': hasYandex,
     'createdAt': createdAt?.toIso8601String(),
     'cloudEnabled': cloudEnabled,
+    'cloudOffered': cloudOffered,
+    'consentVersion': consentVersion,
+    'consentSignedAt': consentSignedAt?.toIso8601String(),
+    'consentCurrent': consentCurrent,
   };
 
   factory CloudAccount.fromJson(Map<String, Object?> json) => CloudAccount(
@@ -93,6 +130,12 @@ class CloudAccount {
         ? null
         : DateTime.parse(json['createdAt'] as String),
     cloudEnabled: json['cloudEnabled'] as bool? ?? false,
+    cloudOffered: json['cloudOffered'] as bool? ?? false,
+    consentVersion: json['consentVersion'] as String?,
+    consentSignedAt: json['consentSignedAt'] == null
+        ? null
+        : DateTime.parse(json['consentSignedAt'] as String),
+    consentCurrent: json['consentCurrent'] as bool? ?? false,
   );
 
   @override
@@ -103,11 +146,25 @@ class CloudAccount {
       other.email == email &&
       other.hasYandex == hasYandex &&
       other.createdAt == createdAt &&
-      other.cloudEnabled == cloudEnabled;
+      other.cloudEnabled == cloudEnabled &&
+      other.cloudOffered == cloudOffered &&
+      other.consentVersion == consentVersion &&
+      other.consentSignedAt == consentSignedAt &&
+      other.consentCurrent == consentCurrent;
 
   @override
-  int get hashCode =>
-      Object.hash(id, name, email, hasYandex, createdAt, cloudEnabled);
+  int get hashCode => Object.hash(
+    id,
+    name,
+    email,
+    hasYandex,
+    createdAt,
+    cloudEnabled,
+    cloudOffered,
+    consentVersion,
+    consentSignedAt,
+    consentCurrent,
+  );
 }
 
 /// What the app knows about the account on this device.
@@ -161,6 +218,10 @@ enum EmailPurpose {
 
   /// Confirm the person at an open session again (before deletion).
   reauth,
+
+  /// Sign the health-data consent: entering the code is the person's
+  /// simple electronic signature (`web/legal/terms.html`, section 4).
+  consent,
 }
 
 /// The account's copy of the kits (`GET /api/cloud`): revision 0 and no

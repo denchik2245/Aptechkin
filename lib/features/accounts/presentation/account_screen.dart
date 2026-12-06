@@ -48,6 +48,19 @@ class AccountScreen extends ConsumerWidget {
           ),
           if (sync.enabled)
             _CloudBanner(sync: sync)
+          else if (account.needsConsent)
+            // Not drawn: the cloud waits for the signed health-data consent.
+            StatusBanner(
+              tone: StatusBannerTone.info,
+              title: account.consentSigned
+                  ? 'Обновилось согласие'
+                  : 'Аптечки только на этом телефоне',
+              text:
+                  'Чтобы хранить их в облаке, подпишите согласие на '
+                  'обработку данных о здоровье.',
+              actionLabel: 'Подписать',
+              onAction: () => context.push(AppRoutes.settingsConsent),
+            )
           else if (state!.offline)
             StatusBanner(
               tone: StatusBannerTone.warning,
@@ -66,6 +79,14 @@ class AccountScreen extends ConsumerWidget {
                 title: 'Выйти из аккаунта',
                 onTap: () => _signOut(context, ref),
               ),
+              if (account.consentSigned)
+                SettingsRow(
+                  icon: 'lock',
+                  iconColor: palette.iconTileNeutral,
+                  title: 'Отозвать согласие',
+                  subtitle: 'Облако выключится, аптечки останутся',
+                  onTap: () => _revokeConsent(context, ref),
+                ),
               SettingsRow(
                 icon: 'trash',
                 iconColor: palette.fail,
@@ -127,6 +148,48 @@ class AccountScreen extends ConsumerWidget {
     if (!context.mounted) return;
     context.go(AppRoutes.settings);
     showAppToast(context, 'Вы вышли из аккаунта');
+  }
+
+  /// «Отозвать согласие?» (not drawn): the server deletes the account's
+  /// copy at once, the kits stay on this phone as its own.
+  Future<void> _revokeConsent(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showAppSheet<bool>(
+      context: context,
+      title: 'Отозвать согласие?',
+      subtitle:
+          'Удалим аптечки из облака. На этом телефоне всё останется, а на '
+          'других устройствах они больше не будут обновляться.',
+      builder: (sheetContext) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppButton.destructive(
+            label: 'Отозвать',
+            onPressed: () => Navigator.of(sheetContext).pop(true),
+          ),
+          const SizedBox(height: 12),
+          AppButton.secondary(
+            label: 'Отмена',
+            onPressed: () => Navigator.of(sheetContext).pop(false),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final accountId = ref.read(accountProvider).asData?.value.account?.id;
+    try {
+      await ref.read(accountProvider.notifier).revokeConsent();
+    } on AccountApiException catch (error) {
+      if (context.mounted) showAppToast(context, error.message);
+      return;
+    }
+    if (accountId != null) {
+      await ref
+          .read(cloudSyncProvider.notifier)
+          .leave(accountId, keepKits: true);
+    }
+    if (context.mounted) {
+      showAppToast(context, 'Согласие отозвано, облако выключено');
+    }
   }
 }
 

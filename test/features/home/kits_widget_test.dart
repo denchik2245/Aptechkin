@@ -1,7 +1,10 @@
 import 'package:aptechka/app/app.dart';
 import 'package:aptechka/app/router.dart';
 import 'package:aptechka/app/routes.dart';
+import 'package:aptechka/core/theme/app_theme.dart';
 import 'package:aptechka/core/ui/app_toast.dart';
+import 'package:aptechka/features/home/presentation/kit_sheets.dart';
+import 'package:aptechka/features/inventory/domain/kit_icon.dart';
 import 'package:aptechka/features/onboarding/data/onboarding_store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -109,5 +112,44 @@ void main() {
     await tester.tap(find.text('Отменить'));
     await tester.pumpAndSettle();
     expect(find.text('Дом'), findsOneWidget);
+  });
+
+  testWidgets('icon sheet lays out its rows inside the scrolling sheet', (
+    tester,
+  ) async {
+    // The sheet scrolls vertically: a row of icons that asks for unbounded
+    // height broke the layout on Android (empty rows, «Готово» at the top).
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    KitIcon? picked;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async => picked = await showKitIconSheet(
+                context,
+                selected: KitIcon.home,
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    final car = find.bySemanticsLabel(KitIcon.car.label);
+    expect(car, findsOneWidget);
+    final done = tester.getRect(find.text('Готово'));
+    expect(done.top, greaterThan(tester.getRect(car).bottom));
+    await tester.tap(car);
+    await tester.tap(find.text('Готово'));
+    await tester.pumpAndSettle();
+    expect(picked, KitIcon.car);
   });
 }

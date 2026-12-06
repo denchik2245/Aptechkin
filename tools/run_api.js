@@ -54,6 +54,10 @@ const child = spawn(python, [...pythonArgs, '-m', 'server.app'], {
     APP_PEPPER: fs.readFileSync(pepperFile, 'utf8').trim(),
     APP_DEV_MAIL: '1',
     APP_ADMIN_EMAILS: readAdmins(),
+    // Cloud for every test account that signs the health-data consent
+    // (web/legal/health-consent.html), as in production. APP_CLOUD_FOR_ALL=0
+    // — only the admin accounts, as before 2026-12-06.
+    APP_CLOUD_FOR_ALL: process.env.APP_CLOUD_FOR_ALL ?? '1',
     // The console shows the admin's code in Russian.
     PYTHONIOENCODING: 'utf-8',
   },

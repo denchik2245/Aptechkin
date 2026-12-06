@@ -14,11 +14,34 @@ class FakeAccountServer {
 
   /// The operator's account: the server keeps its kits.
   bool cloudEnabled = false;
+
+  /// Cloud for everyone with the signed health-data consent.
+  bool cloudOffered = false;
+  bool consentSigned = false;
+  String? _startedPurpose;
   int revision = 0;
   Map<String, Object?>? data;
   int saves = 0;
   final calls = <String>[];
   final headers = <String, Map<String, String>>{};
+
+  static const consentVersion = '2026-12-06';
+
+  /// `GET /api/account`.
+  Map<String, Object?> account() => {
+    'id': 'a1',
+    'name': name,
+    'createdAt': 1764930000,
+    'cloudEnabled': cloudEnabled,
+    'cloudOffered': cloudOffered,
+    'healthConsentVersion': cloudOffered ? consentVersion : null,
+    'healthConsent': consentSigned
+        ? {'version': consentVersion, 'signedAt': 1764930000, 'current': true}
+        : null,
+    'identities': [
+      {'provider': 'email', 'subject': 'anna@example.test'},
+    ],
+  };
 
   late final client = MockClient((request) async {
     if (!online) throw http.ClientException('offline');
@@ -43,6 +66,16 @@ class FakeAccountServer {
         if (body['purpose'] == 'reauth' && !sessionValid) {
           return error('session_expired', 401);
         }
+        if (body['purpose'] == 'consent') {
+          if (!cloudOffered) {
+            return error('health_data_processing_not_enabled', 423);
+          }
+          final document = body['document'] as Map?;
+          if (document?['version'] != consentVersion) {
+            return error('consent_document_changed', 409);
+          }
+        }
+        _startedPurpose = body['purpose'] as String?;
         return json({
           'challengeId': 'c1',
           'binding': 'b1',
@@ -57,6 +90,18 @@ class FakeAccountServer {
           return error('invalid_or_expired_code', 401);
         }
         if (request.headers['X-CSRF-Token'] != null) {
+          if (_startedPurpose == 'consent') {
+            consentSigned = true;
+            cloudEnabled = true;
+            return json({
+              'accountId': 'a1',
+              'consent': {
+                'version': consentVersion,
+                'signedAt': 1764930000,
+                'current': true,
+              },
+            });
+          }
           fresh = true;
           return json({'accountId': 'a1', 'reauthenticated': true});
         }
@@ -70,15 +115,7 @@ class FakeAccountServer {
         });
       case 'account':
         if (!sessionValid || !authorized) return error('session_expired', 401);
-        return json({
-          'id': 'a1',
-          'name': name,
-          'createdAt': 1764930000,
-          'cloudEnabled': cloudEnabled,
-          'identities': [
-            {'provider': 'email', 'subject': 'anna@example.test'},
-          ],
-        });
+        return json(account());
       case 'account/csrf':
         if (!sessionValid) return error('session_expired', 401);
         return json({'csrfToken': 'csrf-2'});
@@ -92,6 +129,13 @@ class FakeAccountServer {
             {'provider': 'email', 'subject': 'anna@example.test'},
           ],
         });
+      case 'account/consent/revoke':
+        if (!sessionValid) return error('session_expired', 401);
+        consentSigned = false;
+        cloudEnabled = false;
+        revision = 0;
+        data = null;
+        return json(account());
       case 'auth/logout':
         sessionValid = false;
         return json({'signedOut': true});

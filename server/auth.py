@@ -36,6 +36,15 @@ class Config:
     # server console, not to the client, and only their accounts may keep
     # kits in the cloud until the legal conditions of docs/accounts.md are met.
     admin_emails: tuple[str, ...] = ()
+    # Cloud storage for every account that signed the health-data consent
+    # (APP_CLOUD_FOR_ALL=1). Off: only admin accounts keep kits on the server.
+    cloud_for_all: bool = False
+    # The consent document the server accepts signatures for: its edition
+    # (`document-version` of web/legal/health-consent.html) and SHA-256 of
+    # the file. None — signing is unavailable.
+    health_consent: tuple[str, str] | None = None
+    # `('*',)` in allowed_email_domains — any domain (production with real mail).
+    mode: str = 'development'
     yandex_client_id: str = ''
     yandex_client_secret: str = ''
     yandex_redirect_uri: str = 'http://127.0.0.1:8030/api/auth/yandex/callback'
@@ -65,9 +74,9 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE TABLE IF NOT EXISTS email_challenges (
   id TEXT PRIMARY KEY, email TEXT NOT NULL, code_hash TEXT NOT NULL, binding_hash TEXT NOT NULL,
-  purpose TEXT NOT NULL CHECK(purpose IN ('signin','link','reauth')), session_id TEXT,
+  purpose TEXT NOT NULL CHECK(purpose IN ('signin','link','reauth','consent')), session_id TEXT,
   created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
-  consumed INTEGER NOT NULL DEFAULT 0
+  consumed INTEGER NOT NULL DEFAULT 0, document TEXT
 );
 CREATE TABLE IF NOT EXISTS oauth_challenges (
   state_hash TEXT PRIMARY KEY, binding_hash TEXT NOT NULL, verifier TEXT NOT NULL,
@@ -80,8 +89,17 @@ CREATE TABLE IF NOT EXISTS cloud_documents (
   account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
   revision INTEGER NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL
 );
+-- Proof of signed consents (152-FZ art. 9 part 3). No foreign key: the
+-- record outlives the account (revoked_at is set) and is purged 3 years later.
+CREATE TABLE IF NOT EXISTS consents (
+  id TEXT PRIMARY KEY, account_id TEXT NOT NULL, email TEXT NOT NULL,
+  document TEXT NOT NULL, version TEXT NOT NULL, sha256 TEXT NOT NULL,
+  method TEXT NOT NULL, ip TEXT NOT NULL, signed_at INTEGER NOT NULL, revoked_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS consents_account ON consents(account_id, document);
 '''
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
+CONSENT_RETENTION = 3 * 365 * 86400
 
 
 def migrate(db):
@@ -93,7 +111,9 @@ def migrate(db):
         if 'authenticated_at' not in columns:
             db.execute('ALTER TABLE sessions ADD COLUMN authenticated_at INTEGER NOT NULL DEFAULT 0')
             db.execute('UPDATE sessions SET authenticated_at=created_at')
-        # One-time codes live ten minutes; the table is recreated with the 'reauth' purpose.
+    if version < 4:
+        # One-time codes live ten minutes; the table is recreated with the
+        # 'reauth' (2) and 'consent' (4) purposes.
         db.execute('DROP TABLE IF EXISTS email_challenges')
     db.executescript(SCHEMA)
     db.execute(f'PRAGMA user_version = {SCHEMA_VERSION}')
@@ -123,16 +143,18 @@ class YandexClient:
         return user['id']
 
 
-def console_delivery(email, code):
+def console_delivery(email, code, purpose='signin'):
     """Admin sign-in without mail: the operator reads the code in the console."""
-    print(f'Код входа администратора {email}: {code} (действует 10 минут)', flush=True)
+    print(f'Код администратора {email} ({purpose}): {code} (действует 10 минут)', flush=True)
 
 
 class AuthService:
     def __init__(self, config: Config, delivery=None, yandex=None, now=None, admin_delivery=None):
         self.config = config
         self.admin_delivery = admin_delivery or console_delivery
-        self.db = sqlite3.connect(config.database, isolation_level=None)
+        # One connection for all request threads: app.py serializes calls
+        # into the service with a lock.
+        self.db = sqlite3.connect(config.database, isolation_level=None, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         migrate(self.db)
         self.delivery = delivery
@@ -177,26 +199,34 @@ class AuthService:
         if not hmac.compare_digest(session['csrf_hash'], self.digest('csrf', csrf)):
             raise ApiError(403, 'csrf_failed')
 
-    def _rate_limit(self, email: str, ip: str):
+    def _rate_limit(self, email: str, ip: str, purpose: str = 'signin'):
         now = self.now()
         keys = [(self.digest('email_rate', email), 5), (self.digest('ip_rate', ip), 20)]
+        # The 60-second pause is per kind of letter: signing the consent right
+        # after signing in must not wait for the sign-in letter's pause.
+        pause = self.digest('email_pause', f'{purpose}:{email}')
         with self.transaction():
             self.db.execute('DELETE FROM rate_events WHERE occurred_at < ?', (now - 900,))
             for key, limit in keys:
                 count = self.db.execute('SELECT count(*) FROM rate_events WHERE key_hash=?', (key,)).fetchone()[0]
                 if count >= limit:
                     raise ApiError(429, 'try_later')
-            last = self.db.execute('SELECT max(occurred_at) FROM rate_events WHERE key_hash=?', (keys[0][0],)).fetchone()[0]
+            last = self.db.execute('SELECT max(occurred_at) FROM rate_events WHERE key_hash=?', (pause,)).fetchone()[0]
             if last is not None and last > now - 60:
                 raise ApiError(429, 'try_later')
-            for key, _ in keys:
+            for key in (keys[0][0], keys[1][0], pause):
                 self.db.execute('INSERT INTO rate_events VALUES (?, ?)', (key, now))
 
-    def email_start(self, email: str, ip: str, *, purpose='signin', token=''):
+    def email_start(self, email: str, ip: str, *, purpose='signin', token='', document=None):
         reauth_session = None
-        if purpose == 'reauth':
-            # Confirms the person at an open session again (before deletion or
-            # linking). The address is the account's own, never the client's.
+        consent = None
+        if purpose == 'consent':
+            # Signs the health-data consent with a simple electronic signature:
+            # the code is bound to this edition of the document.
+            consent = self._consent_document(document)
+        if purpose in ('reauth', 'consent'):
+            # Confirms the person at an open session again (before deletion,
+            # linking or signing). The address is the account's own, never the client's.
             reauth_session = self._session(token)
             row = self.db.execute("SELECT subject FROM identities WHERE account_id=? AND provider='email'",
                                   (reauth_session['account_id'],)).fetchone()
@@ -210,33 +240,35 @@ class AuthService:
             raise ApiError(400, 'invalid_email')
         domain = email.rsplit('@', 1)[1]
         admin = email in self.config.admin_emails
-        if not admin and domain not in self.config.allowed_email_domains:
+        any_domain = '*' in self.config.allowed_email_domains and not self.config.dev_delivery
+        if not admin and not any_domain and domain not in self.config.allowed_email_domains:
             raise ApiError(400, 'email_domain_not_enabled')
         # Demo transport can NEVER be used to bypass proof of a real mailbox:
         # an admin code goes to the operator's console, never to the client.
         if not admin and self.config.dev_delivery and domain != 'example.test':
             raise ApiError(400, 'development_requires_test_address')
-        if purpose not in ('signin', 'link', 'reauth'):
+        if purpose not in ('signin', 'link', 'reauth', 'consent'):
             raise ApiError(400, 'invalid_purpose')
         session = self._session(token, fresh=True) if purpose == 'link' else reauth_session
         if not admin and not self.config.dev_delivery and self.delivery is None:
             raise ApiError(503, 'mail_transport_not_configured')
-        self._rate_limit(email, ip)
+        self._rate_limit(email, ip, purpose)
         challenge, binding = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         code = f'{secrets.randbelow(1000000):06d}'
         now = self.now()
         with self.transaction():
             self.db.execute('UPDATE email_challenges SET consumed=1 WHERE email=? AND consumed=0', (email,))
-            self.db.execute('INSERT INTO email_challenges(id,email,code_hash,binding_hash,purpose,session_id,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?)',
+            self.db.execute('INSERT INTO email_challenges(id,email,code_hash,binding_hash,purpose,session_id,created_at,expires_at,document) VALUES (?,?,?,?,?,?,?,?,?)',
                             (challenge, email, self.digest('otp', f'{challenge}:{code}'), self.digest('binding', binding),
-                             purpose, session['id'] if session else None, now, now + 600))
+                             purpose, session['id'] if session else None, now, now + 600,
+                             json.dumps(consent) if consent else None))
         if admin:
             deliver = self.delivery or self.admin_delivery
         else:
             deliver = None if self.config.dev_delivery else self.delivery
         if deliver is not None:
             try:
-                deliver(email, code)
+                deliver(email, code, purpose)
             except Exception:
                 self.db.execute('UPDATE email_challenges SET consumed=1 WHERE id=?', (challenge,))
                 raise ApiError(503, 'mail_delivery_failed') from None
@@ -271,7 +303,7 @@ class AuthService:
                         (session_id, account_id, self.digest('session', token), self.digest('csrf', csrf), now, now + 30 * 86400, now, str(device)[:80], now))
         return {'accountId': account_id, 'sessionId': session_id, 'sessionToken': token, 'csrfToken': csrf}
 
-    def email_verify(self, challenge: str, binding: str, code: str, *, device='Development device'):
+    def email_verify(self, challenge: str, binding: str, code: str, *, device='Development device', ip=''):
         error = None
         result = None
         with self.transaction():
@@ -283,14 +315,24 @@ class AuthService:
             if not hmac.compare_digest(row['code_hash'], self.digest('otp', f'{challenge}:{code}')):
                 self.db.execute('UPDATE email_challenges SET attempts=attempts+1 WHERE id=?', (challenge,))
                 error = ApiError(401, 'invalid_or_expired_code')
-            elif row['purpose'] == 'reauth':
+            elif row['purpose'] in ('reauth', 'consent'):
                 session = self.db.execute('SELECT * FROM sessions WHERE id=?', (row['session_id'],)).fetchone()
                 owner = self.db.execute("SELECT account_id FROM identities WHERE provider='email' AND subject=?",
                                         (row['email'],)).fetchone()
                 if not session or session['expires_at'] <= self.now() or not owner or owner['account_id'] != session['account_id']:
                     error = ApiError(401, 'session_expired')
+                elif row['purpose'] == 'consent':
+                    signed = json.loads(row['document'])
+                    if signed != self._current_consent():
+                        # The document changed while the letter was on its way.
+                        error = ApiError(409, 'consent_document_changed')
+                    else:
+                        self._record_consent(session['account_id'], row['email'], signed, ip)
+                        result = {'accountId': session['account_id'], 'consent': self._consent_state(session['account_id'])}
+                    self.db.execute('UPDATE email_challenges SET consumed=1 WHERE id=?', (challenge,))
                 else:
                     self.db.execute('UPDATE sessions SET authenticated_at=? WHERE id=?', (self.now(), session['id']))
+                    self.db.execute('UPDATE email_challenges SET consumed=1 WHERE id=?', (challenge,))
                     result = {'accountId': session['account_id'], 'reauthenticated': True}
             else:
                 session = self._challenge_session(row['session_id'])
@@ -343,20 +385,83 @@ class AuthService:
         self.db.execute('UPDATE sessions SET last_seen_at=? WHERE id=?', (self.now(), session['id']))
         account = self.db.execute('SELECT * FROM accounts WHERE id=?', (session['account_id'],)).fetchone()
         identities = self.db.execute('SELECT provider,subject FROM identities WHERE account_id=?', (session['account_id'],)).fetchall()
+        account_id = session['account_id']
+        current = self._current_consent()
         return {'id': account['id'], 'name': account['name'], 'createdAt': account['created_at'],
                 'identities': [dict(item) for item in identities],
-                'cloudEnabled': self._is_admin(session['account_id']), 'mode': 'development'}
+                'cloudEnabled': self._cloud_allowed(account_id),
+                # The server offers the cloud: the client shows the consent
+                # to sign (edition [healthConsentVersion]).
+                'cloudOffered': self._is_admin(account_id) or (self.config.cloud_for_all and current is not None),
+                'healthConsentVersion': current['version'] if current else None,
+                'healthConsent': self._consent_state(account_id),
+                'mode': self.config.mode}
 
     def _is_admin(self, account_id):
         rows = self.db.execute("SELECT subject FROM identities WHERE account_id=? AND provider='email'",
                                (account_id,)).fetchall()
         return any(row['subject'] in self.config.admin_emails for row in rows)
 
+    # ---- Consent to process health data (152-FZ art. 9, 10) ----
+
+    def _current_consent(self):
+        if not self.config.health_consent:
+            return None
+        version, sha256 = self.config.health_consent
+        return {'document': 'health', 'version': version, 'sha256': sha256}
+
+    def _consent_document(self, document):
+        """The edition the person is about to sign; it must be the current one."""
+        current = self._current_consent()
+        if not self.config.cloud_for_all or current is None:
+            raise ApiError(423, 'health_data_processing_not_enabled')
+        if not isinstance(document, dict) or document.get('document') != 'health' or document.get('version') != current['version']:
+            raise ApiError(409, 'consent_document_changed')
+        return current
+
+    def _record_consent(self, account_id, email, signed, ip):
+        now = self.now()
+        self.db.execute('UPDATE consents SET revoked_at=? WHERE account_id=? AND document=? AND revoked_at IS NULL',
+                        (now, account_id, signed['document']))
+        self.db.execute('INSERT INTO consents VALUES (?,?,?,?,?,?,?,?,?,NULL)',
+                        (str(uuid.uuid4()), account_id, email, signed['document'], signed['version'],
+                         signed['sha256'], 'email_otp', str(ip)[:64], now))
+
+    def _active_consent(self, account_id):
+        return self.db.execute('SELECT * FROM consents WHERE account_id=? AND document=? AND revoked_at IS NULL '
+                               'ORDER BY signed_at DESC LIMIT 1', (account_id, 'health')).fetchone()
+
+    def _consent_state(self, account_id):
+        """The signed edition (it may be older than the current one) or None."""
+        row = self._active_consent(account_id)
+        if not row:
+            return None
+        current = self._current_consent()
+        return {'version': row['version'], 'signedAt': row['signed_at'],
+                'current': current is not None and row['version'] == current['version']}
+
+    def _cloud_allowed(self, account_id):
+        if self._is_admin(account_id):
+            return True
+        state = self._consent_state(account_id)
+        return self.config.cloud_for_all and state is not None and state['current']
+
+    def revoke_consent(self, token):
+        """Stops the processing: the consent is revoked and the account's
+        copy of the kits is deleted at once (backups age out in 14 days)."""
+        session = self._session(token)
+        with self.transaction():
+            self.db.execute("UPDATE consents SET revoked_at=? WHERE account_id=? AND document='health' AND revoked_at IS NULL",
+                            (self.now(), session['account_id']))
+            if not self._is_admin(session['account_id']):
+                self.db.execute('DELETE FROM cloud_documents WHERE account_id=?', (session['account_id'],))
+        return self.me(token)
+
     def _cloud_account(self, token):
         session = self._session(token)
-        # Medicines and intake history may reveal health: only the operator's
-        # own account keeps them on this server for now (docs/accounts.md).
-        if not self._is_admin(session['account_id']):
+        # Medicines and intake history may reveal health: kept on the server
+        # only with the signed consent, or for the operator's own account.
+        if not self._cloud_allowed(session['account_id']):
             raise ApiError(423, 'health_data_processing_not_enabled')
         return session['account_id']
 
@@ -425,8 +530,13 @@ class AuthService:
             for row in email_subjects:
                 self.db.execute('DELETE FROM email_challenges WHERE email=?', (row['subject'],))
                 self.db.execute('DELETE FROM rate_events WHERE key_hash=?', (self.digest('email_rate', row['subject']),))
+                for kind in ('signin', 'link', 'reauth', 'consent'):
+                    self.db.execute('DELETE FROM rate_events WHERE key_hash=?', (self.digest('email_pause', f"{kind}:{row['subject']}"),))
             self.db.execute('DELETE FROM email_challenges WHERE session_id IN (SELECT id FROM sessions WHERE account_id=?)', (session['account_id'],))
             self.db.execute('DELETE FROM oauth_challenges WHERE session_id IN (SELECT id FROM sessions WHERE account_id=?)', (session['account_id'],))
+            # The proof of consent stays (revoked) for 3 years; see cleanup().
+            self.db.execute('UPDATE consents SET revoked_at=? WHERE account_id=? AND revoked_at IS NULL',
+                            (self.now(), session['account_id']))
             self.db.execute('DELETE FROM accounts WHERE id=?', (session['account_id'],))
 
     def cleanup(self):
@@ -435,3 +545,4 @@ class AuthService:
         self.db.execute('DELETE FROM oauth_challenges WHERE expires_at<=? OR consumed=1', (now,))
         self.db.execute('DELETE FROM sessions WHERE expires_at<=? OR last_seen_at<?', (now, now - 7 * 86400))
         self.db.execute('DELETE FROM rate_events WHERE occurred_at<?', (now - 900,))
+        self.db.execute('DELETE FROM consents WHERE revoked_at IS NOT NULL AND revoked_at<?', (now - CONSENT_RETENTION,))

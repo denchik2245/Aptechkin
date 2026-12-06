@@ -1,0 +1,39 @@
+# Caddy — публичная сторона сервера «Аптечкина»: HTTPS (сертификат Let's
+# Encrypt выпускается сам), web-версия из /srv/aptechkin/web, /api/* — на
+# API (server/app.py) на 127.0.0.1:8030. Подставьте свой домен вместо
+# aptechkin.example и положите файл в /etc/caddy/Caddyfile.
+#
+# Журнал запросов не включён: в адресах бывают одноразовые коды OAuth.
+
+aptechkin.example {
+	encode zstd gzip
+
+	# API: Caddy сам ставит X-Forwarded-For с настоящим адресом клиента
+	# (API доверяет ему при APP_TRUST_PROXY=1). Тело запроса — до 8 МБ
+	# (облачная копия аптечек).
+	handle /api/* {
+		request_body {
+			max_size 9MB
+		}
+		reverse_proxy 127.0.0.1:8030
+	}
+
+	handle {
+		root * /srv/aptechkin/web
+		header {
+			# Имена файлов без хешей: всегда проверять, 304 по ETag.
+			Cache-Control "no-cache"
+			Strict-Transport-Security "max-age=31536000"
+			X-Content-Type-Options "nosniff"
+			Referrer-Policy "strict-origin-when-cross-origin"
+		}
+		# Неизвестные пути — приложение (маршруты GoRouter), кроме /legal/.
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# www → без www
+www.aptechkin.example {
+	redir https://aptechkin.example{uri} permanent
+}

@@ -1,0 +1,29 @@
+# systemd: API аккаунтов «Аптечкина». Положить в
+# /etc/systemd/system/aptechkin-api.service, затем
+#   systemctl daemon-reload && systemctl enable --now aptechkin-api
+[Unit]
+Description=Aptechkin account API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=aptechkin
+Group=aptechkin
+WorkingDirectory=/srv/aptechkin/app
+# Секреты и настройки — в этом файле (права 600, владелец root), см. aptechkin.env.example.
+EnvironmentFile=/etc/aptechkin/aptechkin.env
+ExecStart=/usr/bin/python3 -m server.app
+Restart=on-failure
+RestartSec=3
+Environment=PYTHONIOENCODING=utf-8
+
+# Ограничения: пишет только в папку базы.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/srv/aptechkin/data
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

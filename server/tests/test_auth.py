@@ -131,7 +131,7 @@ class AuthTests(unittest.TestCase):
         self.assertEqual(len(self.service.me(second['sessionToken'])['identities']), 1)
         self.assertEqual(self.service.db.execute('SELECT count(*) FROM accounts').fetchone()[0], 1)
 
-    def request(self, path, body, headers=None):
+    def request(self, path, body, headers=None, trust_proxy=False):
         class Connection:
             output = b''
             def makefile(self, *_):
@@ -143,7 +143,7 @@ class AuthTests(unittest.TestCase):
         parts.extend(f'{key}: {value}' for key, value in (headers or {}).items())
         request = ('\r\n'.join(parts) + '\r\n\r\n').encode() + payload
         connection = Connection()
-        handler_for(self.service, 8030)(connection, ('127.0.0.1', 9000), object())
+        handler_for(self.service, 8030, trust_proxy=trust_proxy)(connection, ('127.0.0.1', 9000), object())
         header, response = connection.output.split(b'\r\n\r\n', 1)
         return header.decode(), json.loads(response)
 
@@ -217,7 +217,7 @@ class AuthTests(unittest.TestCase):
         migrate(db)
         self.assertEqual(db.execute('SELECT authenticated_at FROM sessions').fetchone()[0], 5)
         self.assertIn('reauth', db.execute("SELECT sql FROM sqlite_master WHERE name='email_challenges'").fetchone()[0])
-        self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 3)
+        self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 4)
 
 
 
@@ -230,7 +230,7 @@ class AdminTests(unittest.TestCase):
         self.sent = []
         self.service = AuthService(Config(pepper='test-only-pepper-' * 3, dev_delivery=True,
             admin_emails=('owner@mail.test',)), now=lambda: self.time,
-            admin_delivery=lambda email, code: self.sent.append((email, code)))
+            admin_delivery=lambda email, code, purpose='signin': self.sent.append((email, code)))
         self.addCleanup(self.service.close)
 
     def login(self, email='owner@mail.test'):
@@ -281,6 +281,138 @@ class AdminTests(unittest.TestCase):
         _, response = AuthTests.request(self, '/api/cloud/save', {'baseRevision': 0, 'data': {'a': 1}},
                                         {**auth, 'X-CSRF-Token': signed['csrfToken']})
         self.assertEqual(response['revision'], 1)
+
+
+class ConsentTests(unittest.TestCase):
+    """Cloud for everyone: the health-data consent signed with a code."""
+
+    def setUp(self):
+        self.time = 1000000
+        self.service = AuthService(Config(pepper='test-only-pepper-' * 3, dev_delivery=True, cloud_for_all=True,
+            health_consent=('2026-12-06', 'a' * 64)), now=lambda: self.time)
+        self.addCleanup(self.service.close)
+
+    def login(self, email='anna@example.test'):
+        challenge = self.service.email_start(email, 'test-ip')
+        return self.service.email_verify(challenge['challengeId'], challenge['binding'], challenge['devCode'])['sessionToken']
+
+    def sign(self, token, version='2026-12-06'):
+        self.time += 1
+        challenge = self.service.email_start('', 'ip', purpose='consent', token=token,
+                                             document={'document': 'health', 'version': version})
+        return self.service.email_verify(challenge['challengeId'], challenge['binding'], challenge['devCode'], ip='203.0.113.5')
+
+    def error(self, code, action):
+        with self.assertRaises(ApiError) as caught:
+            action()
+        self.assertEqual(caught.exception.code, code)
+
+    def test_cloud_opens_only_after_the_signed_consent(self):
+        token = self.login()
+        me = self.service.me(token)
+        self.assertTrue(me['cloudOffered'])
+        self.assertFalse(me['cloudEnabled'])
+        self.assertEqual(me['healthConsentVersion'], '2026-12-06')
+        self.error('health_data_processing_not_enabled', lambda: self.service.cloud_get(token))
+        result = self.sign(token)
+        self.assertEqual(result['consent'], {'version': '2026-12-06', 'signedAt': self.time, 'current': True})
+        self.assertTrue(self.service.me(token)['cloudEnabled'])
+        self.assertEqual(self.service.cloud_save(token, 0, {'pharmacies': []})['revision'], 1)
+        row = self.service.db.execute('SELECT * FROM consents').fetchone()
+        self.assertEqual((row['email'], row['version'], row['sha256'], row['ip'], row['method']),
+                         ('anna@example.test', '2026-12-06', 'a' * 64, '203.0.113.5', 'email_otp'))
+
+    def test_consent_code_right_after_sign_in_does_not_wait_for_the_pause(self):
+        token = self.login()
+        self.assertTrue(self.sign(token)['consent']['current'])
+        self.time += 1
+        self.error('try_later', lambda: self.service.email_start('anna@example.test', 'ip'))
+
+    def test_code_signs_only_the_current_edition_once(self):
+        token = self.login()
+        self.time += 61
+        self.error('consent_document_changed', lambda: self.service.email_start(
+            '', 'ip', purpose='consent', token=token, document={'document': 'health', 'version': '2025-01-01'}))
+        challenge = self.service.email_start('', 'ip', purpose='consent', token=token,
+                                             document={'document': 'health', 'version': '2026-12-06'})
+        self.service.email_verify(challenge['challengeId'], challenge['binding'], challenge['devCode'])
+        self.error('invalid_or_expired_code', lambda: self.service.email_verify(
+            challenge['challengeId'], challenge['binding'], challenge['devCode']))
+
+    def test_new_edition_closes_the_cloud_until_signed_again(self):
+        token = self.login()
+        self.sign(token)
+        self.service.config = Config(pepper='test-only-pepper-' * 3, dev_delivery=True, cloud_for_all=True,
+                                     health_consent=('2027-01-01', 'b' * 64))
+        me = self.service.me(token)
+        self.assertFalse(me['cloudEnabled'])
+        self.assertFalse(me['healthConsent']['current'])
+        self.time += 60
+        self.sign(token, '2027-01-01')
+        self.assertTrue(self.service.me(token)['cloudEnabled'])
+
+    def test_revoking_deletes_the_cloud_copy_and_keeps_the_proof(self):
+        token = self.login()
+        self.sign(token)
+        self.service.cloud_save(token, 0, {'pharmacies': []})
+        me = self.service.revoke_consent(token)
+        self.assertFalse(me['cloudEnabled'])
+        self.assertIsNone(me['healthConsent'])
+        self.assertEqual(self.service.db.execute('SELECT count(*) FROM cloud_documents').fetchone()[0], 0)
+        self.assertIsNotNone(self.service.db.execute('SELECT revoked_at FROM consents').fetchone()[0])
+
+    def test_deleted_account_keeps_the_revoked_proof_for_three_years(self):
+        token = self.login()
+        self.sign(token)
+        self.service.delete_account(token)
+        self.assertEqual(self.service.db.execute('SELECT count(*) FROM consents WHERE revoked_at IS NOT NULL').fetchone()[0], 1)
+        self.time += 3 * 365 * 86400 + 1
+        self.service.cleanup()
+        self.assertEqual(self.service.db.execute('SELECT count(*) FROM consents').fetchone()[0], 0)
+
+    def test_without_cloud_for_all_signing_is_unavailable(self):
+        self.service.config = Config(pepper='test-only-pepper-' * 3, dev_delivery=True, health_consent=('2026-12-06', 'a' * 64))
+        token = self.login()
+        self.assertFalse(self.service.me(token)['cloudOffered'])
+        self.time += 61
+        self.error('health_data_processing_not_enabled', lambda: self.service.email_start(
+            '', 'ip', purpose='consent', token=token, document={'document': 'health', 'version': '2026-12-06'}))
+
+    def test_production_accepts_any_mail_domain_but_development_does_not(self):
+        sent = []
+        service = AuthService(Config(pepper='test-only-pepper-' * 3, allowed_email_domains=('*',), mode='production'),
+                              delivery=lambda email, code, purpose: sent.append((email, purpose)), now=lambda: self.time)
+        self.addCleanup(service.close)
+        challenge = service.email_start('ivan@yandex.ru', 'ip')
+        self.assertNotIn('devCode', challenge)
+        self.assertEqual(sent, [('ivan@yandex.ru', 'signin')])
+        self.error('email_domain_not_enabled', lambda: self.service.email_start('ivan@yandex.ru', 'ip'))
+
+    def test_http_signing_needs_csrf_and_takes_the_ip_from_the_proxy(self):
+        challenge = self.service.email_start('anna@example.test', 'ip')
+        signed = self.service.email_verify(challenge['challengeId'], challenge['binding'], challenge['devCode'])
+        auth = {'Authorization': 'Bearer ' + signed['sessionToken']}
+        self.time += 61
+        body = {'purpose': 'consent', 'document': {'document': 'health', 'version': '2026-12-06'}}
+        _, response = AuthTests.request(self, '/api/auth/email/start', body, auth)
+        self.assertEqual(response['error'], 'csrf_failed')
+        _, started = AuthTests.request(self, '/api/auth/email/start', body, {**auth, 'X-CSRF-Token': signed['csrfToken']})
+        verify = {'challengeId': started['challengeId'], 'binding': started['binding'], 'code': started['devCode']}
+        _, response = AuthTests.request(self, '/api/auth/email/verify', verify,
+                                        {**auth, 'X-CSRF-Token': signed['csrfToken'], 'X-Forwarded-For': '198.51.100.7'},
+                                        trust_proxy=True)
+        self.assertTrue(response['consent']['current'])
+        self.assertEqual(self.service.db.execute('SELECT ip FROM consents').fetchone()[0], '198.51.100.7')
+        _, response = AuthTests.request(self, '/api/account/consent/revoke', {},
+                                        {**auth, 'X-CSRF-Token': signed['csrfToken']})
+        self.assertFalse(response['cloudEnabled'])
+
+    def test_consent_edition_is_read_from_the_published_page(self):
+        from server.app import load_consent
+        edition, digest = load_consent('web/legal')
+        self.assertRegex(edition, r'^\d{4}-\d{2}-\d{2}$')
+        self.assertEqual(len(digest), 64)
+        self.assertIsNone(load_consent('missing-folder'))
 
 
 if __name__ == '__main__':

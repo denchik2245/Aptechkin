@@ -1,0 +1,2 @@
+# Server files run on Linux: keep LF in every checkout.
+deploy/** text eol=lf

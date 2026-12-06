@@ -1,5 +1,6 @@
 import 'package:aptechka/app/routes.dart';
 import 'package:aptechka/features/accounts/presentation/account_screen.dart';
+import 'package:aptechka/features/accounts/presentation/consent_screen.dart';
 import 'package:aptechka/features/accounts/presentation/save_kits_screen.dart';
 import 'package:aptechka/features/accounts/presentation/sign_in_screen.dart';
 import 'package:aptechka/features/onboarding/data/onboarding_store.dart';
@@ -164,6 +165,10 @@ final appRouter = GoRouter(
                     GoRoute(
                       path: 'save',
                       builder: (context, state) => const SaveKitsScreen(),
+                    ),
+                    GoRoute(
+                      path: 'consent',
+                      builder: (context, state) => const ConsentScreen(),
                     ),
                   ],
                 ),

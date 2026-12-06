@@ -214,6 +214,9 @@ class PushPreview extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(
             child: Column(
+              // The hero Stack gives loose height: without `min` the card
+              // grows to the whole hero and covers the picture.
+              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
