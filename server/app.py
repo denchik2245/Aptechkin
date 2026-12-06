@@ -88,6 +88,8 @@ def handler_for(service: AuthService, port: int, extra_origins=()):
                     self._response(200, {'sessions': service.sessions(self._token())})
                 elif parsed.path == '/api/account/csrf':
                     self._response(200, service.csrf(self._token()))
+                elif parsed.path == '/api/cloud':
+                    self._response(200, service.cloud_get(self._token()))
                 elif parsed.path == '/api/auth/yandex/callback':
                     query = parse_qs(parsed.query)
                     result = service.oauth_complete(query.get('state', [''])[0], self._cookie('aptechka_oauth'), query.get('code', [''])[0])
@@ -111,14 +113,18 @@ def handler_for(service: AuthService, port: int, extra_origins=()):
                     raise ApiError(403, 'origin_rejected')
                 if self.headers.get('Content-Type', '').split(';')[0] != 'application/json':
                     raise ApiError(415, 'json_required')
+                path = urlparse(self.path).path
                 length = int(self.headers.get('Content-Length', '0'))
-                if not 0 < length <= 131072:
+                # Kits with every package, course and intake fit in a few hundred KB.
+                limit = 8 * 1024 * 1024 if path == '/api/cloud/save' else 131072
+                if not 0 < length <= limit:
                     raise ApiError(413, 'invalid_body_size')
                 body = json.loads(self.rfile.read(length))
                 if not isinstance(body, dict):
                     raise ApiError(400, 'invalid_json')
-                path, token = urlparse(self.path).path, self._token()
-                protected = path.startswith('/api/account') or path == '/api/auth/logout' or body.get('purpose') in ('link', 'reauth')
+                token = self._token()
+                protected = (path.startswith(('/api/account', '/api/cloud')) or path == '/api/auth/logout'
+                             or body.get('purpose') in ('link', 'reauth'))
                 if protected:
                     service.require_csrf(token, self.headers.get('X-CSRF-Token', ''))
                 service.cleanup()
@@ -138,6 +144,8 @@ def handler_for(service: AuthService, port: int, extra_origins=()):
                     session = service._session(token)
                     service.revoke(token, session['id'])
                     self._response(200, {'signedOut': True}, ['aptechka_session=; HttpOnly; SameSite=Strict; Path=/api; Max-Age=0'])
+                elif path == '/api/cloud/save':
+                    self._response(200, service.cloud_save(token, body.get('baseRevision'), body.get('data')))
                 elif path == '/api/account/name':
                     self._response(200, service.rename(token, body.get('name')))
                 elif path == '/api/account/sessions/revoke':
@@ -177,6 +185,7 @@ def main():
         yandex_client_id=os.environ.get('YANDEX_CLIENT_ID', ''),
         yandex_client_secret=os.environ.get('YANDEX_CLIENT_SECRET', ''),
         yandex_redirect_uri=os.environ.get('YANDEX_REDIRECT_URI', f'http://127.0.0.1:{port}/api/auth/yandex/callback'),
+        admin_emails=tuple(item.strip().lower() for item in os.environ.get('APP_ADMIN_EMAILS', '').split(',') if item.strip()),
     )
     delivery = smtp_delivery if os.environ.get('SMTP_HOST') else None
     service = AuthService(config, delivery=delivery)
@@ -184,7 +193,8 @@ def main():
     # This adapter deliberately cannot be bound publicly. It is not a production service.
     origins = tuple(item.strip() for item in os.environ.get('APP_ALLOWED_ORIGINS', '').split(',') if item.strip())
     server = HTTPServer(('127.0.0.1', port), handler_for(service, port, origins))
-    print(f'Development account API: http://127.0.0.1:{port} (cloud storage disabled)', flush=True)
+    admins = len(config.admin_emails)
+    print(f'Development account API: http://127.0.0.1:{port} (cloud storage: {admins} admin account(s) only)', flush=True)
     try:
         server.serve_forever()
     finally:

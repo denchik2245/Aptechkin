@@ -1,705 +1,422 @@
 import 'package:aptechka/app/routes.dart';
-import 'package:aptechka/core/widgets/async_value_view.dart';
-import 'package:aptechka/core/utils/russian_count.dart';
-import 'package:aptechka/features/accounts/application/account_controller.dart';
-import 'package:aptechka/features/accounts/domain/account.dart';
-import 'package:aptechka/features/inventory/application/medicine_controller.dart';
-import 'package:aptechka/features/inventory/data/medicine_repository.dart';
-import 'package:aptechka/features/inventory/domain/app_state.dart';
+import 'package:aptechka/core/design/design.dart';
+import 'package:aptechka/core/ui/app_button.dart';
+import 'package:aptechka/core/ui/app_field.dart';
+import 'package:aptechka/core/ui/app_sheet.dart';
+import 'package:aptechka/core/ui/app_toast.dart';
+import 'package:aptechka/core/ui/form_section.dart';
+import 'package:aptechka/core/ui/settings_list.dart';
+import 'package:aptechka/core/ui/status_banner.dart';
+import 'package:aptechka/features/accounts/application/cloud_account_controller.dart';
+import 'package:aptechka/features/accounts/application/cloud_sync_controller.dart';
+import 'package:aptechka/features/accounts/domain/account_errors.dart';
+import 'package:aptechka/features/accounts/domain/cloud_account.dart';
+import 'package:aptechka/features/accounts/domain/cloud_sync_status.dart';
+import 'package:aptechka/features/accounts/presentation/sign_in_screen.dart';
+import 'package:aptechka/features/settings/presentation/settings_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-class AccountScreen extends ConsumerStatefulWidget {
+/// «Настройки / Аккаунт» (1160:25033): the profile card, the cloud banner
+/// — «Всё сохранено» (1160:25109) or «Не удалось сохранить в облаке»
+/// (1160:25265) — then «Выйти из аккаунта» and «Удалить аккаунт». Not
+/// signed in — the sign-in screen. An account without the cloud (only the
+/// operator's account has it for now) shows «Нет соединения» when the
+/// server does not answer.
+class AccountScreen extends ConsumerWidget {
   const AccountScreen({super.key});
+
   @override
-  ConsumerState<AccountScreen> createState() => _AccountScreenState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(accountProvider).asData?.value;
+    final account = state?.account;
+    if (state != null && account == null) return const SignInScreen();
+    final palette = context.palette;
+    final sync = ref.watch(cloudSyncProvider);
+    return SettingsPage(
+      title: 'Аккаунт',
+      children: [
+        if (account != null) ...[
+          SettingsCard(
+            padding: EdgeInsets.zero,
+            child: AccountHeader(
+              title: account.name,
+              text: account.methodsLabel,
+              initial: account.initial,
+            ),
+          ),
+          if (sync.enabled)
+            _CloudBanner(sync: sync)
+          else if (state!.offline)
+            StatusBanner(
+              tone: StatusBannerTone.warning,
+              title: 'Нет соединения',
+              text:
+                  'Изменения в безопасности на телефоне. Аккаунт обновим, '
+                  'когда появится интернет.',
+              actionLabel: 'Повторить сейчас',
+              onAction: () => ref.read(accountProvider.notifier).refresh(),
+            ),
+          SettingsGroup.icons(
+            children: [
+              SettingsRow(
+                icon: 'logout',
+                iconColor: palette.iconTileNeutral,
+                title: 'Выйти из аккаунта',
+                onTap: () => _signOut(context, ref),
+              ),
+              SettingsRow(
+                icon: 'trash',
+                iconColor: palette.fail,
+                title: 'Удалить аккаунт',
+                titleColor: palette.fail,
+                onTap: () => context.push(AppRoutes.settingsAccountDelete),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// «Выйти из аккаунта?» (1160:25345). Kits saved in the account leave
+  /// the phone and come back after sign-in; without the cloud they stay.
+  Future<void> _signOut(BuildContext context, WidgetRef ref) async {
+    final sync = ref.read(cloudSyncProvider);
+    final cloud = sync.enabled && sync.hasKits;
+    final unsaved = sync.pending || sync.phase == CloudSyncPhase.failed;
+    final confirmed = await showAppSheet<bool>(
+      context: context,
+      title: 'Выйти из аккаунта?',
+      subtitle: !cloud
+          ? 'Аптечки останутся на этом телефоне — с ними можно работать и '
+                'без аккаунта.'
+          : unsaved
+          // Not drawn: the last changes have not reached the cloud.
+          ? 'Последние изменения ещё не сохранены в облаке — нет связи. '
+                'Если выйти сейчас, они пропадут. Аптечки уберём с этого '
+                'телефона — после входа они вернутся.'
+          : 'Всё сохранено в облаке. Аптечки уберём с этого телефона — после '
+                'входа они вернутся. Участники общих аптечек ничего не '
+                'потеряют.',
+      builder: (sheetContext) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppButton.destructive(
+            label: 'Выйти',
+            onPressed: () => Navigator.of(sheetContext).pop(true),
+          ),
+          const SizedBox(height: 12),
+          AppButton.secondary(
+            label: 'Отмена',
+            onPressed: () => Navigator.of(sheetContext).pop(false),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final accountId = ref.read(accountProvider).asData?.value.account?.id;
+    await ref.read(accountProvider.notifier).signOut();
+    // After signing out, so the sync no longer sees the account.
+    if (cloud && accountId != null) {
+      await ref
+          .read(cloudSyncProvider.notifier)
+          .leave(accountId, keepKits: false);
+    }
+    if (!context.mounted) return;
+    context.go(AppRoutes.settings);
+    showAppToast(context, 'Вы вышли из аккаунта');
+  }
 }
 
-class _AccountScreenState extends ConsumerState<AccountScreen> {
+/// «Настройки / Удаление аккаунта» (1160:25381): what is deleted, «Сначала
+/// сохранить в файл», how the deletion is confirmed, «Удалить аккаунт» and
+/// «Отмена». A sign-in older than ten minutes is confirmed with a code
+/// from the letter (sheet, not drawn).
+///
+/// The «Вы владелец общей аптечки» banner (1160:25454) waits for shared
+/// kits in the cloud.
+class DeleteAccountScreen extends ConsumerStatefulWidget {
+  const DeleteAccountScreen({super.key});
+
+  @override
+  ConsumerState<DeleteAccountScreen> createState() =>
+      _DeleteAccountScreenState();
+}
+
+class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
   bool _busy = false;
-  Future<void> _run(Future<void> Function() action) async {
-    if (_busy) return;
+
+  Future<void> _delete() async {
     setState(() => _busy = true);
+    final controller = ref.read(accountProvider.notifier);
+    final accountId = ref.read(accountProvider).asData?.value.account?.id;
     try {
-      await action();
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(error.toString().replaceFirst('Bad state: ', '')),
-          ),
-        );
+      await controller.deleteAccount();
+      await _deleted(accountId);
+    } on AccountApiException catch (error) {
+      if (!mounted) return;
+      if (!error.needsReauth) {
+        showAppToast(context, error.message);
+      } else if (await _confirmByCode()) {
+        await _deleted(accountId);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _login(LoginMethod method, {bool linking = false}) async {
-    final identity = await showDialog<LoginIdentity>(
-      context: context,
-      builder: (_) => _DemoLoginDialog(method: method, linking: linking),
-    );
-    if (identity == null || !mounted) return;
-    await _run(() async {
-      final controller = ref.read(localAccountsProvider.notifier);
-      if (linking) {
-        await controller.linkDemo(identity);
-      } else {
-        await controller.signInDemo(identity);
-        await ref.read(appControllerProvider.future);
-      }
-    });
-  }
-
-  Future<bool> _confirm(String title, String text, String action) async =>
-      await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: Text(title),
-          content: Text(text),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Отмена'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: Text(action),
-            ),
-          ],
-        ),
-      ) ??
-      false;
-
-  Future<void> _copyGuest() async {
-    final guest = await ref.read(appControllerProvider.notifier).guestData();
-    if (!mounted) return;
-    final ids = await showDialog<Set<String>>(
-      context: context,
-      builder: (_) => _GuestImportDialog(guest: guest),
-    );
-    if (ids == null || ids.isEmpty || !mounted) return;
-    await _run(
-      () => ref.read(appControllerProvider.notifier).copyGuestPharmacies(ids),
-    );
-  }
-
-  Future<void> _rename(AccountProfile profile) async {
-    final name = await showDialog<String>(
-      context: context,
-      builder: (_) => _RenameDialog(name: profile.name),
-    );
-    if (name != null && mounted) {
-      await _run(() => ref.read(localAccountsProvider.notifier).rename(name));
+  /// Sends a code to the account's address and deletes after it is
+  /// entered; `true` when the account is gone.
+  Future<bool> _confirmByCode() async {
+    final controller = ref.read(accountProvider.notifier);
+    final EmailChallenge challenge;
+    try {
+      challenge = await controller.startReauth();
+    } on AccountApiException catch (error) {
+      if (mounted) showAppToast(context, error.message);
+      return false;
     }
+    if (!mounted) return false;
+    final deleted = await showAppSheet<bool>(
+      context: context,
+      title: 'Подтвердите удаление',
+      subtitle:
+          'Отправили код на ${challenge.email}. Введите его — и аккаунт '
+          'удалится.',
+      builder: (_) => _DeleteCodeForm(challenge: challenge),
+    );
+    return deleted ?? false;
+  }
+
+  /// The cloud copy is gone; the kits stay on the phone as its own.
+  Future<void> _deleted(String? accountId) async {
+    if (accountId != null) {
+      await ref
+          .read(cloudSyncProvider.notifier)
+          .leave(accountId, keepKits: true);
+    }
+    if (!mounted) return;
+    context.go(AppRoutes.settings);
+    showAppToast(context, 'Аккаунт удалён');
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Аккаунт')),
-    body: SafeArea(
-      top: false,
-      child: AsyncValueView(
-        value: ref.watch(localAccountsProvider),
-        data: (accounts) {
-          final profile = accounts.active;
-          final inventory = ref.watch(appControllerProvider).asData?.value;
-          return Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 760),
-              child: AbsorbPointer(
-                absorbing: _busy,
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
-                  children: [
-                    if (_busy)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 16),
-                        child: LinearProgressIndicator(),
-                      ),
-                    const SizedBox(height: 24),
-                    if (profile == null) ...[
-                      Text(
-                        'Один аккаунт для ваших аптечек',
-                        style: Theme.of(context).textTheme.headlineMedium,
-                      ),
-                      const SizedBox(height: 10),
-                      const Text(
-                        'Выберите профиль, чтобы хранить аптечки и настройки отдельно на этом устройстве.',
-                      ),
-                      const SizedBox(height: 24),
-                      FilledButton.icon(
-                        onPressed: () => _login(LoginMethod.yandex),
-                        icon: const _YandexMark(),
-                        label: const Text('Демо входа через Яндекс'),
-                      ),
-                      const SizedBox(height: 12),
-                      OutlinedButton.icon(
-                        onPressed: () => _login(LoginMethod.email),
-                        icon: const Icon(Icons.mail_outline),
-                        label: const Text('Демо входа по почте'),
-                      ),
-                      const SizedBox(height: 20),
-                      TextButton(
-                        onPressed: () => context.go(AppRoutes.kits),
-                        child: const Text('Продолжить без аккаунта'),
-                      ),
-                    ] else ...[
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(20),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  CircleAvatar(
-                                    radius: 26,
-                                    backgroundColor: Theme.of(context)
-                                        .colorScheme
-                                        .primaryContainer,
-                                    child: Icon(
-                                      Icons.person_outline,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onPrimaryContainer,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 14),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          profile.name,
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .titleLarge,
-                                        ),
-                                        const Text(
-                                          'Демо-профиль · на этом устройстве',
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  IconButton(
-                                    onPressed: () => _rename(profile),
-                                    tooltip: 'Изменить имя',
-                                    icon: const Icon(Icons.edit_outlined),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 18),
-                              Text(
-                                '${russianCount(inventory?.pharmacies.length ?? 0, 'аптечка', 'аптечки', 'аптечек')} · ${russianCount(inventory?.medicines.length ?? 0, 'упаковка', 'упаковки', 'упаковок')}',
-                              ),
-                              const SizedBox(height: 8),
-                              const Text(
-                                'Записи этого профиля отделены от гостевых данных и других демо-профилей.',
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      _Heading('Способы входа'),
-                      const SizedBox(height: 12),
-                      Card(
-                        child: Column(
-                          children: [
-                            ...profile.identities.map(
-                              (identity) => ListTile(
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 8,
-                                ),
-                                leading: Icon(
-                                  identity.method == LoginMethod.email
-                                      ? Icons.mail_outline
-                                      : Icons.verified_user_outlined,
-                                ),
-                                title: Text(identity.method.label),
-                                subtitle: Text(identity.label),
-                                trailing: IconButton(
-                                  tooltip: profile.identities.length <= 1
-                                      ? 'Последний способ нельзя отключить'
-                                      : 'Отключить способ входа',
-                                  onPressed: profile.identities.length <= 1
-                                      ? null
-                                      : () async {
-                                          if (await _confirm(
-                                                'Отключить ${identity.method.label}?',
-                                                'Вход через этот способ перестанет открывать текущий демо-профиль. Другой способ останется доступен.',
-                                                'Отключить',
-                                              ) &&
-                                              mounted) {
-                                            await _run(
-                                              () => ref
-                                                  .read(
-                                                    localAccountsProvider
-                                                        .notifier,
-                                                  )
-                                                  .unlinkDemo(identity.method),
-                                            );
-                                          }
-                                        },
-                                  icon: const Icon(Icons.link_off),
-                                ),
-                              ),
-                            ),
-                            if (!profile.identities.any(
-                              (item) => item.method == LoginMethod.yandex,
-                            ))
-                              ListTile(
-                                title: const Text('Привязать Яндекс ID'),
-                                subtitle: const Text(
-                                  'Демо · тот же профиль и те же аптечки',
-                                ),
-                                trailing: const Icon(Icons.add),
-                                onTap: () =>
-                                    _login(LoginMethod.yandex, linking: true),
-                              ),
-                            if (!profile.identities.any(
-                              (item) => item.method == LoginMethod.email,
-                            ))
-                              ListTile(
-                                title: const Text('Привязать почту'),
-                                subtitle: const Text(
-                                  'Демо · резервный способ входа',
-                                ),
-                                trailing: const Icon(Icons.add),
-                                onTap: () =>
-                                    _login(LoginMethod.email, linking: true),
-                              ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      _Heading('Аптечки и данные'),
-                      const SizedBox(height: 12),
-                      Card(
-                        child: Column(
-                          children: [
-                            ListTile(
-                              title: const Text('Мои аптечки'),
-                              subtitle: const Text(
-                                'Открыть записи текущего профиля',
-                              ),
-                              trailing: const Icon(Icons.chevron_right),
-                              onTap: () => context.go(AppRoutes.kits),
-                            ),
-                            const Divider(height: 1),
-                            ListTile(
-                              title: const Text('Скопировать гостевые аптечки'),
-                              subtitle: const Text(
-                                'Выбрать аптечки, упаковки и историю. Оригиналы сохранятся.',
-                              ),
-                              trailing: const Icon(Icons.chevron_right),
-                              onTap: _copyGuest,
-                            ),
-                            const Divider(height: 1),
-                            ListTile(
-                              title: const Text('Резервная копия'),
-                              subtitle: const Text(
-                                'Экспорт и восстановление данных этого профиля',
-                              ),
-                              trailing: const Icon(Icons.chevron_right),
-                              onTap: () => context.go(AppRoutes.settings),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      _Heading('Управление профилем'),
-                      const SizedBox(height: 12),
-                      Card(
-                        child: Column(
-                          children: [
-                            ListTile(
-                              title: const Text('Выйти из демо-профиля'),
-                              subtitle: const Text(
-                                'Вернуться к гостевым записям. Данные профиля сохранятся.',
-                              ),
-                              trailing: const Icon(Icons.logout),
-                              onTap: () async {
-                                await _run(
-                                  () => ref
-                                      .read(localAccountsProvider.notifier)
-                                      .signOut(),
-                                );
-                                if (context.mounted) context.go(AppRoutes.kits);
-                              },
-                            ),
-                            const Divider(height: 1),
-                            ListTile(
-                              title: Text(
-                                'Удалить демо-профиль',
-                                style: TextStyle(
-                                  color: Theme.of(context).colorScheme.error,
-                                ),
-                              ),
-                              subtitle: const Text(
-                                'Удалить профиль и все его локальные записи',
-                              ),
-                              trailing: const Icon(Icons.delete_outline),
-                              onTap: () async {
-                                if (!await _confirm(
-                                      'Удалить демо-профиль?',
-                                      'Все записи этого профиля будут удалены с устройства. Гостевые записи и другие профили сохранятся. Сначала сохраните резервную копию, если она нужна.',
-                                      'Удалить профиль',
-                                    ) ||
-                                    !mounted) {
-                                  return;
-                                }
-                                await _run(() async {
-                                  final repository = LocalMedicineRepository(
-                                    await SharedPreferences.getInstance(),
-                                    profileScopeId: profile.id,
-                                  );
-                                  await repository.deleteProfileData();
-                                  await ref
-                                      .read(localAccountsProvider.notifier)
-                                      .deleteActiveDemo();
-                                });
-                                if (context.mounted) context.go(AppRoutes.kits);
-                              },
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 28),
-                    _Heading('Другие способы входа'),
-                    const SizedBox(height: 12),
-                    const Card(
-                      child: Column(
-                        children: [
-                          ListTile(
-                            leading: Icon(Icons.people_outline),
-                            title: Text('VK ID'),
-                            subtitle: Text(
-                              'Запланирован после регистрации приложения и подключения сервера',
-                            ),
-                          ),
-                          Divider(height: 1),
-                          ListTile(
-                            leading: Icon(Icons.public_outlined),
-                            title: Text('Google'),
-                            subtitle: Text(
-                              'Отключён для российской версии. Возможен отдельный вариант для других регионов после проверки требований.',
-                            ),
-                          ),
-                          Divider(height: 1),
-                          ListTile(
-                            leading: Icon(Icons.apple),
-                            title: Text('Apple'),
-                            subtitle: Text(
-                              'Для iOS требуется отдельно согласовать способы входа с правилами App Store и требованиями РФ.',
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    OutlinedButton.icon(
-                      onPressed: () => context.push(AppRoutes.accountPrivacy),
-                      icon: const Icon(Icons.privacy_tip_outlined),
-                      label: const Text('Как будут защищены данные'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    ),
-  );
-}
-
-class AccountPrivacyScreen extends StatelessWidget {
-  const AccountPrivacyScreen({super.key});
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Аккаунт и данные')),
-    body: SafeArea(
-      top: false,
-      child: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 760),
-          child: ListView(
-            padding: const EdgeInsets.all(20),
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final account = ref.watch(accountProvider).asData?.value.account;
+    return SettingsPage(
+      title: 'Удаление аккаунта',
+      children: [
+        const AccountTextCard(
+          title: 'Удалить аккаунт навсегда?',
+          text:
+              'Удалим аккаунт и всё, что в облаке: аптечки, курсы и историю '
+              'приёма. Отменить это нельзя.',
+        ),
+        SettingsSection(
+          footnote: account?.email == null
+              ? 'Для подтверждения попросим ещё раз войти через Яндекс ID.'
+              : 'Для подтверждения можем попросить код из письма на '
+                    '${account!.email}.',
+          child: SettingsGroup.icons(
             children: [
-              _Heading('Профили на этом устройстве'),
-              const SizedBox(height: 8),
-              const Text(
-                'У каждого профиля свои аптечки и настройки. Данные сохраняются на этом устройстве и не отправляются в облако.',
-              ),
-              const SizedBox(height: 24),
-              _Heading('Ваши записи'),
-              const SizedBox(height: 8),
-              const Text(
-                'Приложение хранит добавленные лекарства, сроки годности, расписание и отметки о приёме. Гостевые записи можно скопировать в выбранный профиль.',
-              ),
-              const SizedBox(height: 24),
-              _Heading('Резервная копия'),
-              const SizedBox(height: 8),
-              const Text(
-                'В настройках можно сохранить копию в JSON и восстановить её на другом устройстве. Файл содержит ваши записи — выбирайте для него подходящее место хранения.',
-              ),
-              const SizedBox(height: 24),
-              _Heading('Управление данными'),
-              const SizedBox(height: 8),
-              const Text(
-                'В настройках можно удалить записи, а в аккаунте — текущий профиль. При удалении профиля гостевые аптечки сохраняются.',
+              SettingsRow(
+                icon: 'file',
+                iconColor: palette.success,
+                title: 'Сначала сохранить в файл',
+                subtitle: 'Данные останутся у вас',
+                onTap: () => context.push(AppRoutes.settingsBackup),
               ),
             ],
           ),
         ),
-      ),
-    ),
-  );
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppButton.destructive(
+              label: 'Удалить аккаунт',
+              onPressed: _busy || account == null ? null : _delete,
+            ),
+            const SizedBox(height: 12),
+            AppButton.secondary(
+              label: 'Отмена',
+              onPressed: () => context.pop(),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
 }
 
-class _DemoLoginDialog extends StatefulWidget {
-  const _DemoLoginDialog({required this.method, required this.linking});
-  final LoginMethod method;
-  final bool linking;
+/// The code field and «Удалить аккаунт» of the confirmation sheet; pops
+/// `true` once the account is deleted.
+class _DeleteCodeForm extends ConsumerStatefulWidget {
+  const _DeleteCodeForm({required this.challenge});
+
+  final EmailChallenge challenge;
+
   @override
-  State<_DemoLoginDialog> createState() => _DemoLoginDialogState();
+  ConsumerState<_DeleteCodeForm> createState() => _DeleteCodeFormState();
 }
 
-class _DemoLoginDialogState extends State<_DemoLoginDialog> {
-  final _email = TextEditingController(text: 'anna@example.test');
+class _DeleteCodeFormState extends ConsumerState<_DeleteCodeForm> {
   final _code = TextEditingController();
-  bool _codeStage = false;
   String? _error;
+  bool _busy = false;
+
   @override
   void dispose() {
-    _email.dispose();
     _code.dispose();
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(
-      '${widget.linking ? 'Привязка' : 'Вход'} · ${widget.method.label}',
-    ),
-    content: SizedBox(
-      width: 440,
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Локальная демонстрация. Не вводите настоящие коды, пароли или персональные данные.',
-            ),
-            const SizedBox(height: 16),
-            if (widget.method == LoginMethod.email) ...[
-              if (!_codeStage)
-                TextField(
-                  controller: _email,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: InputDecoration(
-                    labelText: 'Демо-почта',
-                    helperText:
-                        'Адрес на example.test, например anna@example.test',
-                    helperMaxLines: 3,
-                    errorText: _error,
-                    errorMaxLines: 3,
-                  ),
-                )
-              else ...[
-                Text(
-                  'Демо-код для ${_email.text.trim()}: 123456. Письмо не отправлялось.',
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _code,
-                  keyboardType: TextInputType.number,
-                  maxLength: 6,
-                  decoration: InputDecoration(
-                    labelText: 'Демо-код',
-                    errorText: _error,
-                  ),
-                ),
-                TextButton(
-                  onPressed: () => setState(() {
-                    _codeStage = false;
-                    _error = null;
-                    _code.clear();
-                  }),
-                  child: const Text('Изменить демо-почту'),
-                ),
-              ],
-            ] else
-              const Text(
-                'В настоящей версии откроется страница Яндекс ID. В этом сценарии используется вымышленный профиль «Анна». Доступ к данным Яндекса не запрашивается.',
-              ),
-          ],
-        ),
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Отмена'),
-      ),
-      FilledButton(
-        onPressed: () {
-          try {
-            final identity = LocalAccountController.demoIdentity(
-              widget.method,
-              email: _email.text,
-            );
-            if (widget.method == LoginMethod.email && !_codeStage) {
-              setState(() {
-                _codeStage = true;
-                _error = null;
-              });
-              return;
-            }
-            if (widget.method == LoginMethod.email && _code.text != '123456') {
-              setState(() => _error = 'Введите показанный демо-код 123456');
-              return;
-            }
-            Navigator.pop(context, identity);
-          } on FormatException catch (error) {
-            setState(() => _error = error.message);
-          }
-        },
-        child: Text(
-          widget.method == LoginMethod.email && !_codeStage
-              ? 'Показать демо-код'
-              : widget.linking
-              ? 'Привязать в демо'
-              : 'Войти в демо',
-        ),
-      ),
-    ],
-  );
-}
-
-class _GuestImportDialog extends StatefulWidget {
-  const _GuestImportDialog({required this.guest});
-  final AppState guest;
-  @override
-  State<_GuestImportDialog> createState() => _GuestImportDialogState();
-}
-
-class _GuestImportDialogState extends State<_GuestImportDialog> {
-  late final Set<String> _selected = widget.guest.pharmacies
-      .where((item) => item.canEdit && !item.isShared)
-      .map((item) => item.id)
-      .toSet();
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Выберите гостевые аптечки'),
-    content: SizedBox(
-      width: 480,
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Упаковки, связанные расписания и история будут скопированы в текущий демо-профиль. Гостевые оригиналы и настройки сохранятся. Повторное копирование не создаёт дубликаты и не перезаписывает уже скопированные записи.',
-            ),
-            const SizedBox(height: 12),
-            ...widget.guest.pharmacies.map(
-              (pharmacy) => CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(pharmacy.name),
-                subtitle: Text(
-                  '${russianCount(widget.guest.medicinesIn(pharmacy.id).length, 'упаковка', 'упаковки', 'упаковок')}${pharmacy.isShared ? ' · демонстрационная общая' : ''}',
-                ),
-                value: _selected.contains(pharmacy.id),
-                onChanged: pharmacy.canEdit
-                    ? (value) => setState(() {
-                        if (value == true) {
-                          _selected.add(pharmacy.id);
-                        } else {
-                          _selected.remove(pharmacy.id);
-                        }
-                      })
-                    : null,
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Отмена'),
-      ),
-      FilledButton(
-        onPressed: _selected.isEmpty
-            ? null
-            : () => Navigator.pop(context, _selected),
-        child: const Text('Скопировать выбранные'),
-      ),
-    ],
-  );
-}
-
-class _RenameDialog extends StatefulWidget {
-  const _RenameDialog({required this.name});
-  final String name;
-  @override
-  State<_RenameDialog> createState() => _RenameDialogState();
-}
-
-class _RenameDialogState extends State<_RenameDialog> {
-  late final _name = TextEditingController(text: widget.name);
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
+  Future<void> _submit() async {
+    if (normalizeOneTimeCode(_code.text) == null) {
+      setState(() => _error = 'Введите 6 цифр из письма');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final controller = ref.read(accountProvider.notifier);
+    try {
+      await controller.verify(widget.challenge, _code.text);
+      await controller.deleteAccount();
+      if (mounted) Navigator.of(context).pop(true);
+    } on AccountApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Имя профиля'),
-    content: TextField(
-      controller: _name,
-      maxLength: 40,
-      decoration: const InputDecoration(labelText: 'Имя'),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Отмена'),
-      ),
-      FilledButton(
-        onPressed: () => Navigator.pop(context, _name.text.trim()),
-        child: const Text('Сохранить'),
-      ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final devCode = widget.challenge.devCode;
+    final caption =
+        _error ?? (devCode == null ? null : 'Тестовый адрес — код $devCode');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppField(
+          label: 'Код',
+          controller: _code,
+          autofocus: true,
+          placeholderWhenEmpty: true,
+          maxLength: 7,
+          keyboardType: TextInputType.number,
+          textCapitalization: TextCapitalization.none,
+          onSubmitted: (_) => _busy ? null : _submit(),
+        ),
+        if (caption != null) ...[
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: FieldCaption(caption, error: _error != null),
+          ),
+        ],
+        const SizedBox(height: 16),
+        AppButton.destructive(
+          label: 'Удалить аккаунт',
+          onPressed: _busy ? null : _submit,
+        ),
+      ],
+    );
+  }
 }
 
-class _Heading extends StatelessWidget {
-  const _Heading(this.text);
+/// «banner / ok» (1160:25109) or «banner / warning» (1160:25265) about the
+/// account's copy of the kits. Without saved kits — an info banner to
+/// choose them (not drawn).
+class _CloudBanner extends ConsumerWidget {
+  const _CloudBanner({required this.sync});
+
+  final CloudSyncState sync;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final now = DateTime.now();
+    final savedAt = sync.savedAt;
+    if (!sync.hasKits && sync.phase != CloudSyncPhase.syncing) {
+      return StatusBanner(
+        tone: StatusBannerTone.info,
+        title: 'Аптечки пока только на телефоне',
+        text: 'Выберите, какие сохранить в облаке.',
+        actionLabel: 'Выбрать аптечки',
+        onAction: () => context.push(AppRoutes.settingsSaveKits),
+      );
+    }
+    if (sync.phase == CloudSyncPhase.failed) {
+      return StatusBanner(
+        tone: StatusBannerTone.warning,
+        title: 'Не удалось сохранить в облаке',
+        text: [
+          sync.offline ? 'Нет соединения.' : 'Сервер не ответил.',
+          'Изменения в безопасности на телефоне — отправим сами, когда '
+              'появится интернет.',
+          if (savedAt != null)
+            'Последнее сохранение: ${cloudSavedLabel(savedAt, now)}.',
+        ].join(' '),
+        actionLabel: 'Повторить сейчас',
+        onAction: () => ref.read(cloudSyncProvider.notifier).sync(),
+      );
+    }
+    if (sync.pending || sync.phase == CloudSyncPhase.syncing) {
+      return const StatusBanner(
+        tone: StatusBannerTone.ok,
+        title: 'Сохраняем в облаке',
+        text: 'Аптечки будут доступны на всех ваших устройствах.',
+      );
+    }
+    return StatusBanner(
+      tone: StatusBannerTone.ok,
+      title: 'Всё сохранено',
+      text: [
+        if (savedAt != null) '${_upperFirst(cloudSavedLabel(savedAt, now))}.',
+        'Аптечки доступны на всех ваших устройствах.',
+      ].join(' '),
+    );
+  }
+
+  static String _upperFirst(String text) =>
+      text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
+}
+
+/// White card with an H3 title and Body/Small text 6 pt below («card» of
+/// «Удаление аккаунта», 1160:25451).
+class AccountTextCard extends StatelessWidget {
+  const AccountTextCard({required this.title, required this.text, super.key});
+
+  final String title;
   final String text;
-  @override
-  Widget build(BuildContext context) =>
-      Text(text, style: Theme.of(context).textTheme.titleLarge);
-}
 
-class _YandexMark extends StatelessWidget {
-  const _YandexMark();
   @override
-  Widget build(BuildContext context) => const Text(
-    'Я',
-    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-  );
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return SettingsCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              title,
+              style: AppTypography.h3.copyWith(color: palette.textPrimary),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            text,
+            style: AppTypography.bodySmall.copyWith(
+              color: palette.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

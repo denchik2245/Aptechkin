@@ -217,7 +217,70 @@ class AuthTests(unittest.TestCase):
         migrate(db)
         self.assertEqual(db.execute('SELECT authenticated_at FROM sessions').fetchone()[0], 5)
         self.assertIn('reauth', db.execute("SELECT sql FROM sqlite_master WHERE name='email_challenges'").fetchone()[0])
-        self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 2)
+        self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 3)
+
+
+
+class AdminTests(unittest.TestCase):
+    """The operator's own account: a real address, the code in the console,
+    and the only account allowed to keep kits on the server."""
+
+    def setUp(self):
+        self.time = 1000000
+        self.sent = []
+        self.service = AuthService(Config(pepper='test-only-pepper-' * 3, dev_delivery=True,
+            admin_emails=('owner@mail.test',)), now=lambda: self.time,
+            admin_delivery=lambda email, code: self.sent.append((email, code)))
+        self.addCleanup(self.service.close)
+
+    def login(self, email='owner@mail.test'):
+        challenge = self.service.email_start(email, 'test-ip')
+        code = challenge.get('devCode') or self.sent[-1][1]
+        return self.service.email_verify(challenge['challengeId'], challenge['binding'], code)
+
+    def error(self, code, action):
+        with self.assertRaises(ApiError) as caught:
+            action()
+        self.assertEqual(caught.exception.code, code)
+
+    def test_admin_code_goes_to_the_console_not_to_the_client(self):
+        challenge = self.service.email_start(' Owner@Mail.test ', 'ip')
+        self.assertNotIn('devCode', challenge)
+        self.assertEqual(self.sent[0][0], 'owner@mail.test')
+        signed = self.service.email_verify(challenge['challengeId'], challenge['binding'], self.sent[0][1])
+        self.assertTrue(self.service.me(signed['sessionToken'])['cloudEnabled'])
+        # Other real addresses are still refused in development.
+        self.error('email_domain_not_enabled', lambda: self.service.email_start('other@mail.test', 'ip'))
+
+    def test_only_admin_keeps_kits_and_revisions_guard_overwrites(self):
+        tester = self.login('anna@example.test')['sessionToken']
+        self.assertFalse(self.service.me(tester)['cloudEnabled'])
+        self.error('health_data_processing_not_enabled', lambda: self.service.cloud_get(tester))
+        self.error('health_data_processing_not_enabled', lambda: self.service.cloud_save(tester, 0, {}))
+
+        token = self.login()['sessionToken']
+        self.assertEqual(self.service.cloud_get(token), {'revision': 0, 'data': None, 'updatedAt': None})
+        saved = self.service.cloud_save(token, 0, {'pharmacies': [{'id': 'home', 'name': 'Дом'}]})
+        self.assertEqual(saved, {'revision': 1, 'updatedAt': self.time})
+        self.error('revision_conflict', lambda: self.service.cloud_save(token, 0, {'pharmacies': []}))
+        self.error('invalid_request', lambda: self.service.cloud_save(token, True, {}))
+        self.assertEqual(self.service.cloud_save(token, 1, {'pharmacies': []})['revision'], 2)
+        self.assertEqual(self.service.cloud_get(token)['data'], {'pharmacies': []})
+
+    def test_deleting_the_account_deletes_its_kits(self):
+        token = self.login()['sessionToken']
+        self.service.cloud_save(token, 0, {'pharmacies': []})
+        self.service.delete_account(token)
+        self.assertEqual(self.service.db.execute('SELECT count(*) FROM cloud_documents').fetchone()[0], 0)
+
+    def test_http_cloud_routes_need_the_session_and_csrf(self):
+        signed = self.login()
+        auth = {'Authorization': 'Bearer ' + signed['sessionToken']}
+        _, response = AuthTests.request(self, '/api/cloud/save', {'baseRevision': 0, 'data': {}}, auth)
+        self.assertEqual(response['error'], 'csrf_failed')
+        _, response = AuthTests.request(self, '/api/cloud/save', {'baseRevision': 0, 'data': {'a': 1}},
+                                        {**auth, 'X-CSRF-Token': signed['csrfToken']})
+        self.assertEqual(response['revision'], 1)
 
 
 if __name__ == '__main__':

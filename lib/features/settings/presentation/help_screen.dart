@@ -47,7 +47,7 @@ class HelpScreen extends ConsumerWidget {
             'и на новом телефоне выберите «Восстановить из файла».',
         (
           label: 'Войти в аккаунт',
-          open: (context) => context.push(AppRoutes.account),
+          open: (context) => context.push(AppRoutes.settingsSignIn),
         ),
         secondary: (
           label: 'Резервная копия',

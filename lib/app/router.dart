@@ -1,5 +1,7 @@
 import 'package:aptechka/app/routes.dart';
 import 'package:aptechka/features/accounts/presentation/account_screen.dart';
+import 'package:aptechka/features/accounts/presentation/save_kits_screen.dart';
+import 'package:aptechka/features/accounts/presentation/sign_in_screen.dart';
 import 'package:aptechka/features/onboarding/data/onboarding_store.dart';
 import 'package:aptechka/features/onboarding/presentation/notifications_prompt_screen.dart';
 import 'package:aptechka/features/onboarding/presentation/onboarding_screen.dart';
@@ -141,6 +143,30 @@ final appRouter = GoRouter(
                   path: 'about',
                   builder: (context, state) => const AboutScreen(),
                 ),
+                GoRoute(
+                  path: 'sign-in',
+                  builder: (context, state) => const SignInScreen(),
+                  routes: [
+                    GoRoute(
+                      path: 'email',
+                      builder: (context, state) => const EmailSignInScreen(),
+                    ),
+                  ],
+                ),
+                GoRoute(
+                  path: 'account',
+                  builder: (context, state) => const AccountScreen(),
+                  routes: [
+                    GoRoute(
+                      path: 'delete',
+                      builder: (context, state) => const DeleteAccountScreen(),
+                    ),
+                    GoRoute(
+                      path: 'save',
+                      builder: (context, state) => const SaveKitsScreen(),
+                    ),
+                  ],
+                ),
               ],
             ),
           ],
@@ -178,16 +204,6 @@ final appRouter = GoRouter(
       parentNavigatorKey: _rootNavigatorKey,
       path: AppRoutes.search,
       builder: (context, state) => const KitSearchScreen(),
-    ),
-    GoRoute(
-      parentNavigatorKey: _rootNavigatorKey,
-      path: AppRoutes.account,
-      builder: (context, state) => const AccountScreen(),
-    ),
-    GoRoute(
-      parentNavigatorKey: _rootNavigatorKey,
-      path: AppRoutes.accountPrivacy,
-      builder: (context, state) => const AccountPrivacyScreen(),
     ),
     GoRoute(
       parentNavigatorKey: _rootNavigatorKey,

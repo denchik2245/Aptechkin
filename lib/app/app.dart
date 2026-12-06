@@ -1,9 +1,11 @@
 import 'package:aptechka/app/router.dart';
 import 'package:aptechka/core/theme/app_theme.dart';
 import 'package:aptechka/core/widgets/frame_meter.dart';
+import 'package:aptechka/features/accounts/application/cloud_sync_controller.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class AptechkaApp extends StatelessWidget {
   const AptechkaApp({super.key});
@@ -27,10 +29,26 @@ class AptechkaApp extends StatelessWidget {
         data: _withTopGap(
           MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
         ),
-        child: frameMeterRequested ? FrameMeter(child: child!) : child!,
+        child: _CloudSyncKeeper(
+          child: frameMeterRequested ? FrameMeter(child: child!) : child!,
+        ),
       ),
       routerConfig: appRouter,
     );
+  }
+}
+
+/// Keeps the account's kits in sync whichever screen is open: the sync
+/// runs while someone listens to it.
+class _CloudSyncKeeper extends ConsumerWidget {
+  const _CloudSyncKeeper({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.listen(cloudSyncProvider, (_, _) {});
+    return child;
   }
 }
 

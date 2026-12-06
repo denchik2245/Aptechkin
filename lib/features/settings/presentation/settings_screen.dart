@@ -4,6 +4,9 @@ import 'package:aptechka/core/design/design.dart';
 import 'package:aptechka/core/platform/notification_access.dart';
 import 'package:aptechka/core/ui/settings_list.dart';
 import 'package:aptechka/core/widgets/async_value_view.dart';
+import 'package:aptechka/features/accounts/application/cloud_account_controller.dart';
+import 'package:aptechka/features/accounts/application/cloud_sync_controller.dart';
+import 'package:aptechka/features/accounts/domain/cloud_sync_status.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
 import 'package:aptechka/features/settings/data/backup_files.dart';
 import 'package:aptechka/features/settings/domain/settings_summary.dart';
@@ -14,9 +17,11 @@ import 'package:go_router/go_router.dart';
 /// «Настройки / Главная — без входа» (1155:23726): the «Войти в аккаунт»
 /// card, one «Уведомления» row («Запрещены на телефоне» in
 /// `system/warning` when the phone blocks them), «Когда предупреждать»,
-/// «Резервная копия» and the rest. The account variant (1155:23941) waits
-/// for the cloud (stage 5); until then the card opens the old account
-/// screen.
+/// «Резервная копия» and the rest. Signed in — «Главная — с аккаунтом»
+/// (1155:23941): the name, address and save status — «Всё сохранено в
+/// облаке · сегодня в 10:30» (green) or «Не сохранено в облаке · нет
+/// интернета» (orange); «Сохранено только на этом телефоне» while the
+/// account keeps no kits.
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
@@ -34,6 +39,8 @@ class SettingsScreen extends ConsumerWidget {
             builder: (context, lastSaved, _) {
               final settings = state.settings;
               final now = DateTime.now();
+              final account = ref.watch(accountProvider).asData?.value.account;
+              final cloud = cloudStatusLine(ref.watch(cloudSyncProvider), now);
               final blocked =
                   ref.watch(notificationAccessProvider).asData?.value ==
                   NotificationAccess.blockedOnPhone;
@@ -56,15 +63,27 @@ class SettingsScreen extends ConsumerWidget {
                         ),
                       ),
                       const SizedBox(height: 20),
-                      SettingsAccountCard(
-                        title: 'Войти в аккаунт',
-                        text:
-                            'Аптечки сохранятся в облаке и появятся на новом '
-                            'телефоне',
-                        status: 'Сохранено только на этом телефоне',
-                        statusColor: palette.warning,
-                        onTap: () => context.push(AppRoutes.account),
-                      ),
+                      if (account == null)
+                        SettingsAccountCard(
+                          title: 'Войти в аккаунт',
+                          text:
+                              'Аптечки сохранятся в облаке и появятся на новом '
+                              'телефоне',
+                          status: 'Сохранено только на этом телефоне',
+                          statusColor: palette.warning,
+                          onTap: () => context.push(AppRoutes.settingsSignIn),
+                        )
+                      else
+                        SettingsAccountCard(
+                          title: account.name,
+                          text: account.methodsLabel,
+                          initial: account.initial,
+                          status: cloud.text,
+                          statusColor: cloud.ok
+                              ? palette.success
+                              : palette.warning,
+                          onTap: () => context.push(AppRoutes.settingsAccount),
+                        ),
                       const SizedBox(height: 24),
                       SettingsSection(
                         title: 'Напоминания и предупреждения',

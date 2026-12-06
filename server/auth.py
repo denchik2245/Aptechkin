@@ -32,6 +32,10 @@ class Config:
     database: str = ':memory:'
     dev_delivery: bool = False
     allowed_email_domains: tuple[str, ...] = ('example.test',)
+    # The operator's own addresses (APP_ADMIN_EMAILS). Their codes go to the
+    # server console, not to the client, and only their accounts may keep
+    # kits in the cloud until the legal conditions of docs/accounts.md are met.
+    admin_emails: tuple[str, ...] = ()
     yandex_client_id: str = ''
     yandex_client_secret: str = ''
     yandex_redirect_uri: str = 'http://127.0.0.1:8030/api/auth/yandex/callback'
@@ -72,8 +76,12 @@ CREATE TABLE IF NOT EXISTS oauth_challenges (
 );
 CREATE TABLE IF NOT EXISTS rate_events (key_hash TEXT NOT NULL, occurred_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS rate_events_key ON rate_events(key_hash, occurred_at);
+CREATE TABLE IF NOT EXISTS cloud_documents (
+  account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL, data TEXT NOT NULL, updated_at INTEGER NOT NULL
+);
 '''
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def migrate(db):
@@ -115,9 +123,15 @@ class YandexClient:
         return user['id']
 
 
+def console_delivery(email, code):
+    """Admin sign-in without mail: the operator reads the code in the console."""
+    print(f'Код входа администратора {email}: {code} (действует 10 минут)', flush=True)
+
+
 class AuthService:
-    def __init__(self, config: Config, delivery=None, yandex=None, now=None):
+    def __init__(self, config: Config, delivery=None, yandex=None, now=None, admin_delivery=None):
         self.config = config
+        self.admin_delivery = admin_delivery or console_delivery
         self.db = sqlite3.connect(config.database, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         migrate(self.db)
@@ -195,15 +209,17 @@ class AuthService:
         if len(email) > 254 or not re.fullmatch(r'[a-z0-9.!#$%&\'*+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}', email):
             raise ApiError(400, 'invalid_email')
         domain = email.rsplit('@', 1)[1]
-        if domain not in self.config.allowed_email_domains:
+        admin = email in self.config.admin_emails
+        if not admin and domain not in self.config.allowed_email_domains:
             raise ApiError(400, 'email_domain_not_enabled')
-        # Demo transport can NEVER be used to bypass proof of a real mailbox.
-        if self.config.dev_delivery and domain != 'example.test':
+        # Demo transport can NEVER be used to bypass proof of a real mailbox:
+        # an admin code goes to the operator's console, never to the client.
+        if not admin and self.config.dev_delivery and domain != 'example.test':
             raise ApiError(400, 'development_requires_test_address')
         if purpose not in ('signin', 'link', 'reauth'):
             raise ApiError(400, 'invalid_purpose')
         session = self._session(token, fresh=True) if purpose == 'link' else reauth_session
-        if not self.config.dev_delivery and self.delivery is None:
+        if not admin and not self.config.dev_delivery and self.delivery is None:
             raise ApiError(503, 'mail_transport_not_configured')
         self._rate_limit(email, ip)
         challenge, binding = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
@@ -214,14 +230,18 @@ class AuthService:
             self.db.execute('INSERT INTO email_challenges(id,email,code_hash,binding_hash,purpose,session_id,created_at,expires_at) VALUES (?,?,?,?,?,?,?,?)',
                             (challenge, email, self.digest('otp', f'{challenge}:{code}'), self.digest('binding', binding),
                              purpose, session['id'] if session else None, now, now + 600))
-        if not self.config.dev_delivery:
+        if admin:
+            deliver = self.delivery or self.admin_delivery
+        else:
+            deliver = None if self.config.dev_delivery else self.delivery
+        if deliver is not None:
             try:
-                self.delivery(email, code)
+                deliver(email, code)
             except Exception:
                 self.db.execute('UPDATE email_challenges SET consumed=1 WHERE id=?', (challenge,))
                 raise ApiError(503, 'mail_delivery_failed') from None
         result = {'challengeId': challenge, 'binding': binding, 'expiresIn': 600, 'retryAfter': 60}
-        if self.config.dev_delivery:
+        if self.config.dev_delivery and not admin:
             result['devCode'] = code
         return result
 
@@ -325,7 +345,46 @@ class AuthService:
         identities = self.db.execute('SELECT provider,subject FROM identities WHERE account_id=?', (session['account_id'],)).fetchall()
         return {'id': account['id'], 'name': account['name'], 'createdAt': account['created_at'],
                 'identities': [dict(item) for item in identities],
-                'cloudEnabled': False, 'mode': 'development'}
+                'cloudEnabled': self._is_admin(session['account_id']), 'mode': 'development'}
+
+    def _is_admin(self, account_id):
+        rows = self.db.execute("SELECT subject FROM identities WHERE account_id=? AND provider='email'",
+                               (account_id,)).fetchall()
+        return any(row['subject'] in self.config.admin_emails for row in rows)
+
+    def _cloud_account(self, token):
+        session = self._session(token)
+        # Medicines and intake history may reveal health: only the operator's
+        # own account keeps them on this server for now (docs/accounts.md).
+        if not self._is_admin(session['account_id']):
+            raise ApiError(423, 'health_data_processing_not_enabled')
+        return session['account_id']
+
+    def cloud_get(self, token):
+        """The account's kits as last saved: one JSON document with a revision."""
+        account_id = self._cloud_account(token)
+        row = self.db.execute('SELECT * FROM cloud_documents WHERE account_id=?', (account_id,)).fetchone()
+        if not row:
+            return {'revision': 0, 'data': None, 'updatedAt': None}
+        return {'revision': row['revision'], 'data': json.loads(row['data']), 'updatedAt': row['updated_at']}
+
+    def cloud_save(self, token, base_revision, data):
+        """Replaces the document if nobody saved since [base_revision]; otherwise
+        409 and the client merges the newer version first."""
+        account_id = self._cloud_account(token)
+        if type(base_revision) is not int or base_revision < 0 or not isinstance(data, dict):
+            raise ApiError(400, 'invalid_request')
+        now = self.now()
+        with self.transaction():
+            row = self.db.execute('SELECT revision FROM cloud_documents WHERE account_id=?', (account_id,)).fetchone()
+            current = row['revision'] if row else 0
+            if base_revision != current:
+                raise ApiError(409, 'revision_conflict')
+            payload = json.dumps(data, ensure_ascii=False, separators=(',', ':'))
+            self.db.execute('INSERT INTO cloud_documents VALUES (?,?,?,?) ON CONFLICT(account_id) DO UPDATE '
+                            'SET revision=excluded.revision, data=excluded.data, updated_at=excluded.updated_at',
+                            (account_id, current + 1, payload, now))
+        return {'revision': current + 1, 'updatedAt': now}
 
     def rename(self, token, name):
         session = self._session(token)

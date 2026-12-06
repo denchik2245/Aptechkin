@@ -6,7 +6,7 @@ Flutter-приложение для учёта домашних лекарств
 
 ## Команды
 
-Flutter SDK лежит в `.tooling/flutter` (не в Git, не в PATH):
+Flutter SDK лежит в `.tooling/flutter` (не в Git, не в PATH). Работаем на двух компьютерах: на Mac и на Windows (Git Bash, Flutter 3.50.2 из архива flutter.dev, поставлен 2026-12-05; `pubspec.lock` после него отличается тремя версиями пакетов SDK — `meta`, `test_api`, `vector_math`). На Flutter 3.50 `analyze` выводит ~116 сообщений «material.dart is deprecated» — это не ошибки, переход на `material_ui` отложен:
 
 ```bash
 ./.tooling/flutter/bin/flutter analyze
@@ -30,7 +30,7 @@ for (const k of await caches.keys()) await caches.delete(k);
 location.reload();
 ```
 
-Сервер аккаунтов для разработки (`server/`, Python без пакетов): конфигурация `account-api` (`tools/run_api.sh`, порт 8030). `web-release` передаёт ему `/api/*`, так что вход в web работает на том же адресе; код входа показывается для адресов `@example.test`. Android-сборке адрес сервера задаётся `--dart-define=APTECHKIN_API=http://<IP Mac>:5180/api/`. Тесты сервера: `python3 -m unittest discover -s server/tests`.
+Сервер аккаунтов для разработки (`server/`, Python без пакетов): конфигурация `account-api` (`tools/run_api.js` — Node, работает и на Windows, где у панели нет `sh`; из терминала можно `tools/run_api.sh`; порт 8030; Python — `python3` или `py -3`). `web-release` передаёт ему `/api/*`, так что вход в web работает на том же адресе; код входа показывается для адресов `@example.test`. Аккаунт администратора (облако только у него): адрес в `server/.data/admins`, его код входа печатается в консоли сервера (`preview_logs` у `account-api`), см. `server/README.md`. Android-сборке адрес сервера задаётся `--dart-define=APTECHKIN_API=http://<IP Mac>:5180/api/`. Тесты сервера: `python3 -m unittest discover -s server/tests` (на Windows — `py -3 -m unittest …`).
 
 Если проект переносили в другую папку и сборка пишет «Error reading …/flutter/lib/widgets.dart» — `flutter pub get` (в `.dart_tool` остался старый путь).
 
@@ -89,6 +89,7 @@ lib/
 | эффекты `shadow / soft · strong · lifted · control · segment` | `AppShadows.soft(palette)` и т. д. (`core/design/app_shadows.dart`) |
 | иконка приложения (в `push` и «О приложении») | `AppIconImage` (`core/widgets/app_icon_image.dart`, `assets/brand/app-icon.png`) |
 | settings row / settings divider / группа, секция настроек | `SettingsRow`, `SettingsGroup` (`.icons`), `SettingsSection`, `SettingsCard`, `SettingsIconTile` (`core/ui/settings_list.dart`) |
+| account (без входа / с аккаунтом), profile, аватар с буквой | `SettingsAccountCard`, `AccountHeader`, `AccountAvatar` (`core/ui/settings_list.dart`) |
 | field (empty / filled / error) | `AppField` (`placeholderWhenEmpty`, `required`, `error`) |
 | Expiration date | `ExpirySummary` |
 | pagination | `PageDots` |

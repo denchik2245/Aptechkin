@@ -50,6 +50,7 @@ enum SettingsTrailing { chevron, toggle, check, none }
 class SettingsRow extends StatelessWidget {
   const SettingsRow({
     required this.title,
+    this.titleColor,
     this.subtitle,
     this.subtitleColor,
     this.value,
@@ -64,6 +65,9 @@ class SettingsRow extends StatelessWidget {
   });
 
   final String title;
+
+  /// `text/primary` by default; `system/fail` for «Удалить аккаунт».
+  final Color? titleColor;
   final String? subtitle;
 
   /// `text/secondary` by default; `system/warning` for «Запрещены на
@@ -127,7 +131,7 @@ class SettingsRow extends StatelessWidget {
                   Text(
                     title,
                     style: AppTypography.bodyMedium.copyWith(
-                      color: palette.textPrimary,
+                      color: titleColor ?? palette.textPrimary,
                     ),
                   ),
                   if (subtitle != null) ...[
@@ -301,10 +305,105 @@ class SettingsCard extends StatelessWidget {
   );
 }
 
-/// Figma «account — без входа» (1896:29959) on «Настройки / Главная»: an
-/// avatar with `settings / icon / user`, Body/Large title and Body/Small
-/// text, a chevron, and under a divider the save status with a coloured
-/// dot («Сохранено только на этом телефоне»).
+/// The round 48 pt avatar of the account cards: `brand/primary` at 12 %
+/// with the first letter of the name (H3, «А» for «Анна»), or
+/// `settings / icon / user` when there is no account yet.
+class AccountAvatar extends StatelessWidget {
+  const AccountAvatar({this.initial, super.key});
+
+  /// `null` — not signed in: the user icon.
+  final String? initial;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      width: 48,
+      height: 48,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: palette.brandPrimary.withValues(alpha: 0.12),
+        shape: BoxShape.circle,
+      ),
+      child: initial == null
+          ? DesignIcon('settings/user', size: 24, color: palette.brandPrimary)
+          : ExcludeSemantics(
+              child: Text(
+                initial!,
+                textScaler: TextScaler.noScaling,
+                style: AppTypography.h3.copyWith(color: palette.brandPrimary),
+              ),
+            ),
+    );
+  }
+}
+
+/// The top of the account cards: [AccountAvatar], Body/Large title and
+/// Body/Small text, 16 × 14 padding, 12 pt gaps; a chevron when [onTap]
+/// is set. «profile» of «Настройки / Аккаунт» (1160:25103) is this row on
+/// a white card.
+class AccountHeader extends StatelessWidget {
+  const AccountHeader({
+    required this.title,
+    required this.text,
+    this.initial,
+    this.onTap,
+    super.key,
+  });
+
+  final String title;
+  final String text;
+  final String? initial;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Row(
+        children: [
+          AccountAvatar(initial: initial),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: AppTypography.bodyLarge.copyWith(
+                    color: palette.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  text,
+                  style: AppTypography.bodySmall.copyWith(
+                    color: palette.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (onTap != null) ...[
+            const SizedBox(width: 12),
+            const ChevronArrow(),
+          ],
+        ],
+      ),
+    );
+    if (onTap == null) return MergeSemantics(child: content);
+    return Semantics(
+      button: true,
+      child: InkWell(onTap: onTap, child: content),
+    );
+  }
+}
+
+/// Figma «account — без входа» (1896:29959) and «profile» of «Настройки /
+/// Главная — с аккаунтом» (1155:23999): [AccountHeader] with a chevron,
+/// and under a divider the save status with a coloured dot («Сохранено
+/// только на этом телефоне», «Всё сохранено в облаке · сегодня в 10:30»).
 class SettingsAccountCard extends StatelessWidget {
   const SettingsAccountCard({
     required this.title,
@@ -312,6 +411,7 @@ class SettingsAccountCard extends StatelessWidget {
     required this.status,
     required this.statusColor,
     required this.onTap,
+    this.initial,
     super.key,
   });
 
@@ -320,6 +420,9 @@ class SettingsAccountCard extends StatelessWidget {
   final String status;
   final Color statusColor;
   final VoidCallback onTap;
+
+  /// First letter of the account name; `null` — the «Войти» card.
+  final String? initial;
 
   @override
   Widget build(BuildContext context) {
@@ -331,58 +434,11 @@ class SettingsAccountCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Semantics(
-            button: true,
-            child: InkWell(
-              onTap: onTap,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 14,
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 48,
-                      height: 48,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: palette.brandPrimary.withValues(alpha: 0.12),
-                        shape: BoxShape.circle,
-                      ),
-                      child: DesignIcon(
-                        'settings/user',
-                        size: 24,
-                        color: palette.brandPrimary,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title,
-                            style: AppTypography.bodyLarge.copyWith(
-                              color: palette.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            text,
-                            style: AppTypography.bodySmall.copyWith(
-                              color: palette.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    const ChevronArrow(),
-                  ],
-                ),
-              ),
-            ),
+          AccountHeader(
+            title: title,
+            text: text,
+            initial: initial,
+            onTap: onTap,
           ),
           Padding(
             padding: const EdgeInsets.only(left: 16),

@@ -108,6 +108,26 @@ class AccountApi {
     await sessions.clear();
   }
 
+  /// The account's kits as last saved (`GET /api/cloud`). Only accounts
+  /// with `cloudEnabled` may call it; others get `423`.
+  Future<CloudSnapshot> loadCloud() async {
+    final body = await _get('cloud');
+    return CloudSnapshot.fromServer(body);
+  }
+
+  /// Saves [data] if the account's copy is still [baseRevision]; otherwise
+  /// throws `revision_conflict` and the caller merges the newer copy.
+  Future<CloudSnapshot> saveCloud(
+    int baseRevision,
+    Map<String, Object?> data,
+  ) async {
+    final body = await _post('cloud/save', {
+      'baseRevision': baseRevision,
+      'data': data,
+    });
+    return CloudSnapshot.fromServer({...body, 'data': data});
+  }
+
   /// Forgets the session without asking the server (it is already gone).
   Future<void> forgetSession() => sessions.clear();
 

@@ -9,6 +9,7 @@ class CloudAccount {
     this.email,
     this.hasYandex = false,
     this.createdAt,
+    this.cloudEnabled = false,
   });
 
   final String id;
@@ -18,6 +19,11 @@ class CloudAccount {
   final String? email;
   final bool hasYandex;
   final DateTime? createdAt;
+
+  /// The server keeps this account's kits (`GET /api/cloud`). For now only
+  /// the operator's own account (APP_ADMIN_EMAILS); for others kits stay on
+  /// the phone.
+  final bool cloudEnabled;
 
   /// Letter on the round avatar («А» for «Анна»); the address when the name
   /// is the server default.
@@ -30,6 +36,11 @@ class CloudAccount {
         : String.fromCharCode(source.runes.first).toUpperCase();
   }
 
+  /// The line under the name: the address and the other sign-in methods
+  /// («anna@example.test · Яндекс ID»).
+  String get methodsLabel =>
+      [?email, if (hasYandex) 'Яндекс ID'].join(' · ');
+
   /// Name the server gives a new account until the person changes it.
   static const defaultName = 'Мой аккаунт';
 
@@ -39,6 +50,7 @@ class CloudAccount {
     email: email,
     hasYandex: hasYandex,
     createdAt: createdAt,
+    cloudEnabled: cloudEnabled,
   );
 
   /// Parses `GET /api/account`.
@@ -59,6 +71,7 @@ class CloudAccount {
       createdAt: created is int
           ? DateTime.fromMillisecondsSinceEpoch(created * 1000)
           : null,
+      cloudEnabled: json['cloudEnabled'] == true,
     );
   }
 
@@ -68,6 +81,7 @@ class CloudAccount {
     'email': email,
     'hasYandex': hasYandex,
     'createdAt': createdAt?.toIso8601String(),
+    'cloudEnabled': cloudEnabled,
   };
 
   factory CloudAccount.fromJson(Map<String, Object?> json) => CloudAccount(
@@ -78,6 +92,7 @@ class CloudAccount {
     createdAt: json['createdAt'] == null
         ? null
         : DateTime.parse(json['createdAt'] as String),
+    cloudEnabled: json['cloudEnabled'] as bool? ?? false,
   );
 
   @override
@@ -87,10 +102,12 @@ class CloudAccount {
       other.name == name &&
       other.email == email &&
       other.hasYandex == hasYandex &&
-      other.createdAt == createdAt;
+      other.createdAt == createdAt &&
+      other.cloudEnabled == cloudEnabled;
 
   @override
-  int get hashCode => Object.hash(id, name, email, hasYandex, createdAt);
+  int get hashCode =>
+      Object.hash(id, name, email, hasYandex, createdAt, cloudEnabled);
 }
 
 /// What the app knows about the account on this device.
@@ -144,4 +161,26 @@ enum EmailPurpose {
 
   /// Confirm the person at an open session again (before deletion).
   reauth,
+}
+
+/// The account's copy of the kits (`GET /api/cloud`): revision 0 and no
+/// data — nothing saved yet.
+class CloudSnapshot {
+  const CloudSnapshot({required this.revision, this.data, this.updatedAt});
+
+  final int revision;
+  final Map<String, Object?>? data;
+  final DateTime? updatedAt;
+
+  factory CloudSnapshot.fromServer(Map<String, Object?> json) {
+    final updated = json['updatedAt'];
+    final data = json['data'];
+    return CloudSnapshot(
+      revision: json['revision'] as int? ?? 0,
+      data: data is Map ? Map<String, Object?>.from(data) : null,
+      updatedAt: updated is int
+          ? DateTime.fromMillisecondsSinceEpoch(updated * 1000)
+          : null,
+    );
+  }
 }

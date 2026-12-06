@@ -98,7 +98,7 @@ class BackupScreen extends ConsumerWidget {
               'Войдите, и аптечки будут сохраняться сами и появятся на новом '
               'телефоне.',
           actionLabel: 'Войти',
-          onAction: () => context.push(AppRoutes.account),
+          onAction: () => context.push(AppRoutes.settingsSignIn),
         ),
         SettingsCard(
           child: Column(

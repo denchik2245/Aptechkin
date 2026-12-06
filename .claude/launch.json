@@ -11,9 +11,9 @@
     },
     {
       "name": "account-api",
-      "runtimeExecutable": "sh",
+      "runtimeExecutable": "node",
       "runtimeArgs": [
-        "tools/run_api.sh"
+        "tools/run_api.js"
       ],
       "port": 8030
     }

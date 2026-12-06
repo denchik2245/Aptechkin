@@ -21,9 +21,18 @@ abstract final class AppRoutes {
   static const settingsHelp = '/settings/help';
   static const settingsAbout = '/settings/about';
 
+  /// «Настройки · 4 · Аккаунт» (1194:16670): «Вход для сохранения в
+  /// облаке», the e-mail step (not drawn), «Аккаунт» and «Удаление
+  /// аккаунта». [settingsSignIn] shows «Аккаунт» once signed in.
+  static const settingsSignIn = '/settings/sign-in';
+  static const settingsSignInEmail = '/settings/sign-in/email';
+  static const settingsAccount = '/settings/account';
+  static const settingsAccountDelete = '/settings/account/delete';
+
+  /// «Сохранить аптечки в аккаунт» (1160:24930).
+  static const settingsSaveKits = '/settings/account/save';
+
   static const search = '/search';
-  static const account = '/account';
-  static const accountPrivacy = '/account/privacy';
   static const scanner = '/scanner';
 
   /// Scanner that returns the GTIN to the caller instead of adding.

@@ -1,5 +1,4 @@
-import 'package:aptechka/features/accounts/application/account_controller.dart';
-import 'package:aptechka/features/accounts/data/local_profile_import.dart';
+import 'package:aptechka/features/accounts/application/cloud_account_controller.dart';
 import 'package:aptechka/features/inventory/data/medicine_repository.dart';
 import 'package:aptechka/features/inventory/domain/app_state.dart';
 import 'package:aptechka/features/inventory/domain/kit_icon.dart';
@@ -27,9 +26,8 @@ class AppController extends AsyncNotifier<AppState> {
 
   @override
   Future<AppState> build() async {
-    final scopeId = ref.watch(activeProfileIdProvider);
     final preferences = await SharedPreferences.getInstance();
-    _repository = LocalMedicineRepository(preferences, profileScopeId: scopeId);
+    _repository = LocalMedicineRepository(preferences);
     return _repository!.load();
   }
 
@@ -149,9 +147,8 @@ class AppController extends AsyncNotifier<AppState> {
       icon: icon ?? KitIcon.suggest(name),
       checkedAt: now,
       createdAt: now,
-      ownerAccountId: current.profileScopeId == 'guest'
-          ? null
-          : current.profileScopeId,
+      // Signed in with the cloud: a new kit is the account's at once.
+      ownerAccountId: _cloudAccountId(),
     );
     await _commit(current.addKit(pharmacy));
     return pharmacy.id;
@@ -583,16 +580,14 @@ class AppController extends AsyncNotifier<AppState> {
     return current;
   }
 
+  String? _cloudAccountId() {
+    final account = ref.read(accountProvider).asData?.value.account;
+    return account != null && account.cloudEnabled ? account.id : null;
+  }
+
   Future<void> _commit(AppState updated) async {
-    final scopeId = updated.profileScopeId;
-    if (scopeId != ref.read(activeProfileIdProvider)) {
-      throw StateError('Профиль изменился. Повторите действие.');
-    }
-    final repository = _repository!;
-    await repository.save(updated);
-    if (ref.read(activeProfileIdProvider) == scopeId) {
-      state = AsyncData(updated);
-    }
+    await _repository!.save(updated);
+    state = AsyncData(updated);
   }
 
   Future<void> updateSettings(AppSettings settings) =>
@@ -607,20 +602,6 @@ class AppController extends AsyncNotifier<AppState> {
             .map((item) => scopeId == 'guest' ? item : item.withOwner(scopeId))
             .toList(),
       ),
-    );
-  }
-
-  Future<AppState> guestData() async =>
-      LocalMedicineRepository(await SharedPreferences.getInstance()).load();
-
-  Future<void> copyGuestPharmacies(Set<String> ids) async {
-    final current = state.requireValue;
-    if (current.profileScopeId == 'guest') {
-      throw StateError('Сначала войдите в демо-профиль');
-    }
-    final guest = await guestData();
-    await _commit(
-      LocalProfileImport.copy(guest: guest, target: current, pharmacyIds: ids),
     );
   }
 
