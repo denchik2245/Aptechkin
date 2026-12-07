@@ -41,9 +41,13 @@ class SettingsScreen extends ConsumerWidget {
               final now = DateTime.now();
               final account = ref.watch(accountProvider).asData?.value.account;
               final cloud = cloudStatusLine(ref.watch(cloudSyncProvider), now);
+              final access = ref
+                  .watch(notificationAccessProvider)
+                  .asData
+                  ?.value;
               final blocked =
-                  ref.watch(notificationAccessProvider).asData?.value ==
-                  NotificationAccess.blockedOnPhone;
+                  access == NotificationAccess.blockedOnPhone ||
+                  access == NotificationAccess.webDenied;
               return Align(
                 alignment: Alignment.topCenter,
                 child: ConstrainedBox(

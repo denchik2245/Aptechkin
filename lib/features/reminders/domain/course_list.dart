@@ -306,23 +306,33 @@ String drugGenitive(String name) {
   return [changed, ...words.skip(1)].join(' ');
 }
 
-/// How many days the stock lasts per drug, the lowest first: «Ибупрофена
-/// хватит на 2 дня», «… нет в аптечке» or «Запас не рассчитан».
-CourseStockLine? courseStock(
+/// The drug of a course that runs out first: its readable name and how
+/// many whole days it lasts, `days == null` when there is none left.
+class StockShortage {
+  const StockShortage(this.name, this.days);
+  final String name;
+  final int? days;
+}
+
+/// What [courseStock] and the stock push (1038:20366) know: the shortest
+/// stock under the threshold (till the end of the course, 7 days for an
+/// endless one), and whether some drug could not be counted.
+({StockShortage? shortage, bool unknown}) courseShortage(
   AppState state,
   TreatmentCourse course,
   DateTime now,
 ) {
-  if (!course.stockAlert) return null;
+  const none = (shortage: null, unknown: false);
+  if (!course.stockAlert) return none;
   final reminders = _reminders(state, course);
-  if (reminders.isEmpty) return null;
+  if (reminders.isEmpty) return none;
   final today = treatmentDay(now);
   final remaining = course.endsAt == null
       ? null
       : treatmentDaysBetween(today, course.endsAt!) + 1;
   final threshold = remaining ?? 7;
   var unknown = false;
-  (String, int)? lowest;
+  StockShortage? lowest;
   for (final id in reminders.map((r) => r.medicineId).toSet()) {
     final medicine = state.medicines.where((m) => m.id == id).firstOrNull;
     final own = [
@@ -332,10 +342,7 @@ CourseStockLine? courseStock(
     if (medicine == null) continue;
     final name = readableDrugName(medicine.name).split(',').first.trim();
     if (medicine.quantity <= 0) {
-      return CourseStockLine(
-        '${drugGenitive(name)} нет в аптечке',
-        CourseStockTone.warning,
-      );
+      return (shortage: StockShortage(name, null), unknown: unknown);
     }
     if (!own.every((r) => intakeDeductsStock(r, medicine))) {
       unknown = true;
@@ -354,14 +361,28 @@ CourseStockLine? courseStock(
     }
     if (perDay <= 0) continue;
     final days = (medicine.quantity / perDay).floor();
-    if (days < threshold && (lowest == null || days < lowest.$2)) {
-      lowest = (name, days);
+    if (days < threshold && (lowest == null || days < lowest.days!)) {
+      lowest = StockShortage(name, days);
     }
   }
-  if (lowest != null) {
+  return (shortage: lowest, unknown: unknown);
+}
+
+/// How many days the stock lasts per drug, the lowest first: «Ибупрофена
+/// хватит на 2 дня», «… нет в аптечке» or «Запас не рассчитан».
+CourseStockLine? courseStock(
+  AppState state,
+  TreatmentCourse course,
+  DateTime now,
+) {
+  final (:shortage, :unknown) = courseShortage(state, course, now);
+  if (shortage != null) {
+    final days = shortage.days;
     return CourseStockLine(
-      '${drugGenitive(lowest.$1)} хватит на '
-      '${russianCount(lowest.$2, 'день', 'дня', 'дней')}',
+      days == null
+          ? '${drugGenitive(shortage.name)} нет в аптечке'
+          : '${drugGenitive(shortage.name)} хватит на '
+                '${russianCount(days, 'день', 'дня', 'дней')}',
       CourseStockTone.warning,
     );
   }

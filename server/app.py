@@ -21,7 +21,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from server import webpush
 from server.auth import ApiError, AuthService, Config
+from server.push import PushService
 
 LETTERS = {
     'signin': ('Код входа в Аптечкин', 'Код для входа в «Аптечкин»: {code}\n\nДействует 10 минут. Никому не сообщайте код. '
@@ -69,12 +71,15 @@ def load_consent(legal_dir):
     return match.group(1).decode(), hashlib.sha256(content).hexdigest()
 
 
-def handler_for(service: AuthService, port: int, extra_origins=(), *, secure_cookies=False, trust_proxy=False):
+def handler_for(service: AuthService, port: int, extra_origins=(), *, secure_cookies=False, trust_proxy=False,
+                push: PushService | None = None, lock=None):
     allowed_origins = {f'http://127.0.0.1:{port}', *extra_origins}
     secure = '; Secure' if secure_cookies else ''
     # The service holds one SQLite connection: requests read their bodies
-    # concurrently, then take turns inside the service.
-    lock = threading.Lock()
+    # concurrently, then take turns inside the service (and with the push
+    # sender thread, which shares the lock).
+    lock = lock or threading.Lock()
+    push = push or PushService(service, None)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -158,6 +163,8 @@ def handler_for(service: AuthService, port: int, extra_origins=(), *, secure_coo
                 self._response(200, service.csrf(self._token()))
             elif parsed.path == '/api/cloud':
                 self._response(200, service.cloud_get(self._token()))
+            elif parsed.path == '/api/push/key':
+                self._response(200, push.public_key())
             elif parsed.path == '/api/auth/yandex/callback':
                 query = parse_qs(parsed.query)
                 result = service.oauth_complete(query.get('state', [''])[0], self._cookie('aptechka_oauth'), query.get('code', [''])[0])
@@ -221,6 +228,13 @@ def handler_for(service: AuthService, port: int, extra_origins=(), *, secure_coo
                 session = service._session(token)
                 service.revoke(token, session['id'])
                 self._response(200, {'signedOut': True}, [self._clear_session_cookie()])
+            elif path == '/api/push/register':
+                self._response(200, push.register(body.get('subscription'), body.get('deviceId'), body.get('secret'),
+                                                  ip=self._client_ip()))
+            elif path == '/api/push/plan':
+                self._response(200, push.plan(body.get('deviceId'), body.get('secret'), body.get('items')))
+            elif path == '/api/push/unregister':
+                self._response(200, push.unregister(body.get('deviceId'), body.get('secret')))
             elif path == '/api/cloud/save':
                 self._response(200, service.cloud_save(token, body.get('baseRevision'), body.get('data')))
             elif path == '/api/account/name':
@@ -250,6 +264,29 @@ def handler_for(service: AuthService, port: int, extra_origins=(), *, secure_coo
 
 def _list(name, default=''):
     return tuple(item.strip() for item in os.environ.get(name, default).split(',') if item.strip())
+
+
+def _vapid(database: Path):
+    """The VAPID key (`APP_VAPID_KEY`, by default next to the database),
+    made on the first start. None without the `cryptography` package."""
+    if not webpush.available():
+        return None
+    path = Path(os.environ.get('APP_VAPID_KEY', str(database.parent / 'vapid.pem')))
+    return webpush.Vapid.from_file(path, os.environ.get('APP_PUSH_SUBJECT', 'https://aptechkin-app.ru/'))
+
+
+def _push_loop(push: PushService, lock, stop: threading.Event):
+    """Sends the pushes whose time has come, every 15 seconds."""
+    rounds = 0
+    while not stop.wait(15):
+        try:
+            push.tick(lock)
+            rounds += 1
+            if rounds % 240 == 0:
+                with lock:
+                    push.cleanup()
+        except Exception as error:  # the loop must survive anything
+            print(f'Push sender: {type(error).__name__}', flush=True)
 
 
 def main():
@@ -286,17 +323,24 @@ def main():
     )
     service = AuthService(config, delivery=delivery)
     database.chmod(0o600)
+    push = PushService(service, _vapid(database))
+    lock = threading.Lock()
     handler = handler_for(service, port, _list('APP_ALLOWED_ORIGINS'), secure_cookies=secure_cookies,
-                          trust_proxy=os.environ.get('APP_TRUST_PROXY') == '1')
+                          trust_proxy=os.environ.get('APP_TRUST_PROXY') == '1', push=push, lock=lock)
+    stop = threading.Event()
+    threading.Thread(target=_push_loop, args=(push, lock, stop), daemon=True, name='push').start()
     # Only loopback: the public side is the HTTPS proxy.
     server = ThreadingHTTPServer(('127.0.0.1', port), handler)
     server.daemon_threads = True
     cloud = 'everyone with the signed consent' if config.cloud_for_all else f'{len(config.admin_emails)} admin account(s) only'
     edition = consent[0] if consent else f'not found in {legal_dir}'
-    print(f'Account API ({config.mode}): http://127.0.0.1:{port}; cloud: {cloud}; health consent: {edition}', flush=True)
+    pushes = 'on' if push.enabled else 'off (no `cryptography` package)'
+    print(f'Account API ({config.mode}): http://127.0.0.1:{port}; cloud: {cloud}; health consent: {edition}; '
+          f'web push: {pushes}', flush=True)
     try:
         server.serve_forever()
     finally:
+        stop.set()
         server.server_close()
         service.close()
 

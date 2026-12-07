@@ -1,7 +1,14 @@
+import 'dart:async';
+
 import 'package:aptechka/app/router.dart';
+import 'package:aptechka/core/platform/push_bridge.dart';
 import 'package:aptechka/core/theme/app_theme.dart';
 import 'package:aptechka/core/widgets/frame_meter.dart';
+import 'package:aptechka/features/accounts/application/cloud_account_controller.dart';
 import 'package:aptechka/features/accounts/application/cloud_sync_controller.dart';
+import 'package:aptechka/features/inventory/application/medicine_controller.dart';
+import 'package:aptechka/features/reminders/data/system_notifications.dart';
+import 'package:aptechka/features/reminders/data/web_push.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -30,7 +37,9 @@ class AptechkaApp extends StatelessWidget {
           MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
         ),
         child: _CloudSyncKeeper(
-          child: frameMeterRequested ? FrameMeter(child: child!) : child!,
+          child: _NotificationKeeper(
+            child: frameMeterRequested ? FrameMeter(child: child!) : child!,
+          ),
         ),
       ),
       routerConfig: appRouter,
@@ -49,6 +58,103 @@ class _CloudSyncKeeper extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     ref.listen(cloudSyncProvider, (_, _) {});
     return child;
+  }
+}
+
+/// Fires when a push button was handled while the app runs, so the mark
+/// is recorded at once.
+final notificationMarks = StreamController<void>.broadcast(sync: true);
+
+/// Keeps the phone's notifications in step with the data: plans them again
+/// a moment after every change and when the app comes back, and first
+/// records the buttons pressed in pushes meanwhile. On Android the phone
+/// schedules them ([SystemNotifications]); in a browser with Web Push the
+/// plan goes to the server ([WebPush]). Does nothing elsewhere (tests).
+class _NotificationKeeper extends ConsumerStatefulWidget {
+  const _NotificationKeeper({required this.child});
+
+  final Widget child;
+
+  @override
+  ConsumerState<_NotificationKeeper> createState() =>
+      _NotificationKeeperState();
+}
+
+class _NotificationKeeperState extends ConsumerState<_NotificationKeeper> {
+  /// A burst of edits is planned once.
+  static const _debounce = Duration(seconds: 1);
+
+  AppLifecycleListener? _lifecycle;
+  StreamSubscription<void>? _marks;
+  StreamSubscription<void>? _permission;
+  Timer? _timer;
+  bool _started = false;
+
+  static bool get _enabled => SystemNotifications.ready || WebPush.available;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_enabled) return;
+    _lifecycle = AppLifecycleListener(onResume: _refresh);
+    _marks = notificationMarks.stream.listen((_) => _refresh());
+    // «Включить уведомления» in a browser: send the plan at once.
+    _permission = pushPermissionChanges.stream.listen((_) => _refresh());
+    if (ref.read(appControllerProvider).hasValue) _start();
+  }
+
+  @override
+  void dispose() {
+    _lifecycle?.dispose();
+    _marks?.cancel();
+    _permission?.cancel();
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _start() {
+    if (_started) return;
+    _started = true;
+    _refresh();
+  }
+
+  /// Records the queued buttons, then plans.
+  Future<void> _refresh() async {
+    if (!_started) return;
+    final actions = await SystemNotifications.takePendingActions();
+    if (!mounted) return;
+    if (actions.isNotEmpty) {
+      try {
+        await ref
+            .read(appControllerProvider.notifier)
+            .applyNotificationActions(actions);
+      } catch (error) {
+        debugPrint('Notification marks were not saved: $error');
+      }
+    }
+    _sync();
+  }
+
+  void _sync() {
+    _timer?.cancel();
+    final state = ref.read(appControllerProvider).asData?.value;
+    if (state == null) return;
+    SystemNotifications.sync(state);
+    final api = ref.read(accountApiProvider);
+    if (WebPush.available && api != null) WebPush.sync(state, api: api);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_enabled) {
+      ref.listen(appControllerProvider, (_, next) {
+        if (!next.hasValue) return;
+        if (!_started) return _start();
+        _timer?.cancel();
+        _timer = Timer(_debounce, _sync);
+      });
+    }
+    return widget.child;
   }
 }
 

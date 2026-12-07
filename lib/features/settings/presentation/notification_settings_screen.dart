@@ -11,6 +11,7 @@ import 'package:aptechka/features/onboarding/presentation/onboarding_widgets.dar
 import 'package:aptechka/features/settings/domain/app_settings.dart';
 import 'package:aptechka/features/settings/domain/settings_summary.dart';
 import 'package:aptechka/features/settings/presentation/settings_page.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -19,8 +20,11 @@ import 'package:go_router/go_router.dart';
 /// notifications from coming, a warning banner leads and the settings below
 /// are dimmed but still change: «выключены на телефоне» on Android
 /// (1157:24166) and «iPhone, не на экране «Домой»» in a Safari tab
-/// (1900:29995). The phone state is read again when the app comes back from
-/// the phone settings.
+/// (1900:29995). The web version from the home screen (and other browsers
+/// with Web Push) asks for the permission by «Включить уведомления» or says
+/// it was refused — not in Figma, the texts follow the Android banner. The
+/// phone state is read again when the app comes back from the phone
+/// settings.
 class NotificationSettingsScreen extends ConsumerStatefulWidget {
   const NotificationSettingsScreen({super.key});
 
@@ -77,12 +81,46 @@ class _NotificationSettingsScreenState
         actionLabel: 'Как добавить',
         onAction: () => context.push(AppRoutes.notificationsPrompt),
       ),
+      NotificationAccess.webNotAsked => StatusBanner(
+        tone: StatusBannerTone.info,
+        title: 'Уведомления не включены',
+        text:
+            'Разрешите их, чтобы приходили напоминания о приёме и сводка '
+            'по аптечкам.',
+        actionLabel: 'Включить уведомления',
+        // The request goes out straight from the tap: an iPhone asks only
+        // then.
+        onAction: () => requestNotificationPermission().whenComplete(
+          () => ref.invalidate(notificationAccessProvider),
+        ),
+      ),
+      NotificationAccess.webDenied => StatusBanner(
+        tone: StatusBannerTone.warning,
+        title: 'Уведомления запрещены',
+        text: defaultTargetPlatform == TargetPlatform.iOS
+            ? 'Напоминания о приёме и сводка не придут. Разрешите их в '
+                  'Настройках iPhone → Уведомления → Аптечкин.'
+            : 'Напоминания о приёме и сводка не придут. Разрешите '
+                  'уведомления для этого сайта в настройках браузера.',
+      ),
+      NotificationAccess.webUnsupported => const StatusBanner(
+        tone: StatusBannerTone.warning,
+        title: 'Браузер не присылает уведомления',
+        text:
+            'Напоминания о приёме и сводка приходят в приложении на Android '
+            'и на iPhone, если добавить Аптечкин на экран «Домой».',
+      ),
     };
     final sections = [
       SettingsSection(
-        footnote:
-            'О каждом приёме по расписанию курса. Время и дозу меняют '
-            'в курсе, в разделе «Лечение».',
+        // Web pushes come from the server, which keeps no names of
+        // medicines: there is nothing to choose for the lock screen.
+        footnote: kIsWeb
+            ? 'О каждом приёме по расписанию курса — без названий '
+                  'лекарств: «Время приёма лекарства · 08:00». Подробности — '
+                  'в приложении.'
+            : 'О каждом приёме по расписанию курса. Время и дозу меняют '
+                  'в курсе, в разделе «Лечение».',
         child: SettingsGroup(
           children: [
             SettingsRow(
@@ -96,11 +134,12 @@ class _NotificationSettingsScreenState
                 (s) => s.copyWith(intakeSchedule: value),
               ),
             ),
-            SettingsRow(
-              title: 'На экране блокировки',
-              subtitle: lockScreenLabel(settings),
-              onTap: () => context.push(AppRoutes.settingsLockScreen),
-            ),
+            if (!kIsWeb)
+              SettingsRow(
+                title: 'На экране блокировки',
+                subtitle: lockScreenLabel(settings),
+                onTap: () => context.push(AppRoutes.settingsLockScreen),
+              ),
           ],
         ),
       ),
@@ -150,7 +189,10 @@ class _NotificationSettingsScreenState
             child: PushPreview(
               width: null,
               title: 'Проверьте аптечки',
-              body: kitDigestText(state, DateTime.now()) ?? _digestExample,
+              // Web pushes carry no names: the server sends this text.
+              body: kIsWeb
+                  ? 'Есть что проверить — подробности в Аптечкине'
+                  : kitDigestText(state, DateTime.now()) ?? _digestExample,
             ),
           ),
         ],

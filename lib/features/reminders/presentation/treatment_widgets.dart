@@ -1,15 +1,15 @@
 import 'package:aptechka/app/routes.dart';
 import 'package:aptechka/core/widgets/design_icon.dart';
 import 'package:aptechka/core/widgets/round_icon_button.dart';
-import 'package:aptechka/core/utils/drug_text.dart';
 import 'package:aptechka/features/medicines/domain/medicine.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+export 'package:aptechka/features/reminders/domain/treatment_today.dart'
+    show medicineTitle;
+
 String treatmentDate(DateTime day) =>
     '${day.day} ${const ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'][day.month - 1]}';
-String medicineTitle(Medicine m) =>
-    '${readableDrugName(m.name)}${m.dosage.isEmpty ? '' : ', ${m.dosage}'}';
 String timeText(DateTime d) =>
     '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
 Color secondaryFill(BuildContext c) => Theme.of(c).brightness == Brightness.dark

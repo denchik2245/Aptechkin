@@ -1,6 +1,27 @@
 # Боевой сервер «Аптечкина»
 
-Один виртуальный сервер в России: Caddy отдаёт web-версию и юридические страницы по HTTPS и передаёт `/api/*` на API аккаунтов (`server/`, Python 3.11+ без пакетов, SQLite). Для начала хватает самого маленького тарифа: 1 vCPU, 1–2 ГБ памяти, 10–20 ГБ диска, Ubuntu 24.04.
+## Наш сервер (с 2026-12-06)
+
+| | |
+|---|---|
+| Хостинг | Beget, облако, Санкт-Петербург, 1 ядро / 1 ГБ / 10 ГБ NVMe, 480 ₽/мес (посуточно); бесплатные автоматические копии сервера у Beget |
+| Адрес | `31.128.36.31`, домен **aptechkin-app.ru** (+ `www`), DNS — в панели Beget (A-записи на этот IP) |
+| Вход | `ssh -i ~/.ssh/aptechkin_server root@31.128.36.31` — только по ключу, пароли в SSH выключены |
+| Состояние | Caddy, API (`aptechkin-api`, `APP_MODE=production`), копии базы (`aptechkin-backup.timer`), ufw (22, 80, 443). Почта для кодов — Яндекс Почта `aptechkin-app@yandex.ru` (отдельный профиль Яндекс ID «Аптечкин Приложение» на телефоне пользователя), пароль приложения записан командой `aptechkin-set-smtp` на сервере (спрашивает пароль, проверяет вход в smtp.yandex.ru, включает production). Сменить пароль: `ssh -t -i ~/.ssh/aptechkin_server root@31.128.36.31 aptechkin-set-smtp` |
+
+Обновить сервер с компьютера (из корня проекта, Git Bash):
+
+```bash
+# код API
+tar --exclude='.data' --exclude='__pycache__' --exclude='tests' -cf - server deploy | ssh -i ~/.ssh/aptechkin_server root@31.128.36.31 'tar -xf - -C /srv/aptechkin/app && systemctl restart aptechkin-api'
+# web-версия (после flutter build web)
+tar -cf - -C build/web . | ssh -i ~/.ssh/aptechkin_server root@31.128.36.31 'rm -rf /srv/aptechkin/web.new && mkdir /srv/aptechkin/web.new && tar -xf - -C /srv/aptechkin/web.new && rm -rf /srv/aptechkin/web && mv /srv/aptechkin/web.new /srv/aptechkin/web && chmod -R a+rX /srv/aptechkin/web && systemctl restart aptechkin-api'
+```
+
+
+## Как устроено
+
+Один виртуальный сервер в России: Caddy отдаёт web-версию и юридические страницы по HTTPS и передаёт `/api/*` на API аккаунтов (`server/`, Python 3.11+ с пакетом `cryptography` для Web Push, SQLite). Для начала хватает самого маленького тарифа: 1 vCPU, 1–2 ГБ памяти, 10–20 ГБ диска, Ubuntu 24.04.
 
 ```text
 телефон / браузер ──HTTPS──► Caddy :443 ──► /srv/aptechkin/web   (web-версия, /legal/*.html)
@@ -18,10 +39,12 @@
 ## 2. Установка (один раз, под root)
 
 ```bash
-apt update && apt install -y python3 caddy git
+apt update && apt install -y python3 python3-cryptography caddy git
 adduser --system --group --home /srv/aptechkin aptechkin
 mkdir -p /srv/aptechkin/{app,web,data,backups} /etc/aptechkin
+chmod 755 /srv/aptechkin          # adduser создаёт 750 — Caddy не прочитал бы web
 chown aptechkin:aptechkin /srv/aptechkin/{data,backups}
+chmod 700 /srv/aptechkin/{data,backups}
 
 # Код сервера (только server/ и deploy/ нужны на сервере)
 git clone <репозиторий> /srv/aptechkin/app
@@ -90,6 +113,7 @@ ANDROID_HOME=$PWD/.tooling/android-sdk JAVA_HOME=$(/usr/libexec/java_home -v 17)
 ## 5. Проверка после запуска
 
 - `https://ВАШ-ДОМЕН/api/health` → `{"mode": "production", "cloudEnabled": true}`.
+- Web Push: в `journalctl -u aptechkin-api` строка запуска заканчивается на `web push: on`, `https://ВАШ-ДОМЕН/api/push/key` отдаёт `publicKey`. Ключ VAPID лежит в `/srv/aptechkin/data/vapid.pem` и в резервную копию базы не входит: если он потеряется, приложения подпишутся заново при следующем открытии. Проверка на iPhone — в [docs/progress/code.md](../docs/progress/code.md), «Web Push на iPhone и в браузерах».
 - Вход по почте на своём адресе: письмо приходит, не в «Спаме».
 - «Настройки» → «Аккаунт»: согласие подписывается кодом, аптечки сохраняются; на втором устройстве появляются.
 - `ls /srv/aptechkin/backups` на следующий день — есть копия.

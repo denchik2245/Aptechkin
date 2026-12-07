@@ -10,6 +10,7 @@ import 'package:aptechka/features/medicines/domain/medicine_purpose.dart';
 import 'package:aptechka/features/medicines/domain/stock_level.dart';
 import 'package:aptechka/features/reminders/domain/intake_marks.dart';
 import 'package:aptechka/features/reminders/domain/medication_reminder.dart';
+import 'package:aptechka/features/reminders/domain/notification_plan.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
@@ -545,6 +546,27 @@ class AppController extends AsyncNotifier<AppState> {
         ],
       ),
     );
+  }
+
+  /// Records the buttons pressed in intake pushes while the app was not on
+  /// screen («Принял», «Отложить на 15 минут», «Пропустить»).
+  Future<void> applyNotificationActions(
+    List<NotificationActionRecord> actions,
+  ) async {
+    final marks = pendingIntakeMarks(
+      state.requireValue,
+      actions,
+      DateTime.now(),
+    );
+    for (final mark in marks) {
+      await recordIntake(
+        mark.reminderId,
+        mark.status,
+        scheduledDate: mark.day,
+        occurredAt: mark.at,
+        deferredUntil: mark.deferredUntil,
+      );
+    }
   }
 
   /// «Отменить факт приёма»: removes the mark and returns deducted units.

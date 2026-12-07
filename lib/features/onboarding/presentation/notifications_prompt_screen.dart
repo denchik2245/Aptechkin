@@ -31,12 +31,15 @@ class NotificationsPromptScreen extends ConsumerWidget {
     WidgetRef ref, {
     required bool enable,
   }) async {
+    // First, straight from the tap: in a browser on an iPhone the request
+    // shows only inside the tap, not after an `await`.
+    final asking = enable ? requestNotificationPermission() : null;
     await OnboardingStore.markNotificationPromptShown();
     if (enable) {
       final controller = ref.read(appControllerProvider.notifier);
       final settings = ref.read(appControllerProvider).requireValue.settings;
       await controller.updateSettings(settings.copyWith(expiryAlerts: true));
-      await requestNotificationPermission();
+      await asking;
     }
     if (!context.mounted) return;
     context.canPop() ? context.pop() : context.go(AppRoutes.inventory);

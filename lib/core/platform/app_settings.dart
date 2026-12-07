@@ -1,3 +1,4 @@
+import 'package:aptechka/core/platform/push_bridge.dart';
 import 'package:flutter/foundation.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -14,9 +15,14 @@ Future<void> openNotificationSettings() => openCameraSettings();
 
 /// The system request after «Включить уведомления» (685:1080). Without it
 /// Android 13+ keeps notifications off, and «Настройки / Уведомления» shows
-/// «Уведомления выключены на телефоне».
+/// «Уведомления выключены на телефоне». In a browser it is the Web Push
+/// request: call it right from the tap, before any `await` (an iPhone asks
+/// only then).
 Future<void> requestNotificationPermission() async {
-  if (kIsWeb) return;
+  if (kIsWeb) {
+    await enablePush();
+    return;
+  }
   try {
     await Permission.notification.request();
   } catch (_) {

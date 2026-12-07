@@ -97,8 +97,24 @@ CREATE TABLE IF NOT EXISTS consents (
   method TEXT NOT NULL, ip TEXT NOT NULL, signed_at INTEGER NOT NULL, revoked_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS consents_account ON consents(account_id, document);
+-- Web Push (server/push.py): a browser's subscription and the pushes the
+-- app planned for it. Not linked to accounts; no names of medicines (the
+-- server sends general texts, see push.py).
+CREATE TABLE IF NOT EXISTS push_devices (
+  id TEXT PRIMARY KEY, secret_hash TEXT NOT NULL,
+  endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL, auth TEXT NOT NULL,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS push_items (
+  device_id TEXT NOT NULL REFERENCES push_devices(id) ON DELETE CASCADE,
+  id INTEGER NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL, tag TEXT NOT NULL,
+  time TEXT NOT NULL, count INTEGER NOT NULL, intakes TEXT NOT NULL,
+  sent_at INTEGER, attempts INTEGER NOT NULL DEFAULT 0, status INTEGER,
+  PRIMARY KEY(device_id, id, at)
+);
+CREATE INDEX IF NOT EXISTS push_items_due ON push_items(sent_at, at);
 '''
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 CONSENT_RETENTION = 3 * 365 * 86400
 
 

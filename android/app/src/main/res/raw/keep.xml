@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The push icon is named only in Dart code, so resource shrinking in the
+     release build would drop it, and pushes would not show. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_aptechkin" />

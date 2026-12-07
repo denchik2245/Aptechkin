@@ -3,7 +3,6 @@ import 'package:aptechka/core/ui/app_button.dart';
 import 'package:aptechka/core/widgets/design_icon.dart';
 import 'package:aptechka/features/reminders/domain/treatment_schedule.dart';
 import 'package:aptechka/features/reminders/domain/treatment_today.dart';
-import 'package:aptechka/features/reminders/presentation/treatment_widgets.dart';
 import 'package:flutter/material.dart';
 
 /// «Выбор человека» in the «Лечение» header (1068:21880): H1 name and a

@@ -1,6 +1,7 @@
 import 'package:aptechka/core/utils/date_labels.dart';
 import 'package:aptechka/core/utils/drug_text.dart';
 import 'package:aptechka/features/inventory/domain/app_state.dart';
+import 'package:aptechka/features/medicines/domain/medicine.dart';
 
 import 'medication_reminder.dart';
 import 'treatment_course.dart';
@@ -21,6 +22,10 @@ List<String> treatmentPeople(AppState state) => {
   for (final course in state.courses)
     if (course.person.trim().isNotEmpty) course.person,
 }.toList();
+
+/// «Ибупрофен, 200 мг»: the readable name and the dosage.
+String medicineTitle(Medicine m) =>
+    '${readableDrugName(m.name)}${m.dosage.isEmpty ? '' : ', ${m.dosage}'}';
 
 /// «1 таблетка · после еды»
 String intakeDetails(TreatmentIntake intake) => [
