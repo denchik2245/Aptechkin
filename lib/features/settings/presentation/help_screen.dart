@@ -1,4 +1,5 @@
 import 'package:aptechka/app/routes.dart';
+import 'package:aptechka/core/platform/support_mail.dart';
 import 'package:aptechka/core/ui/app_button.dart';
 import 'package:aptechka/core/ui/app_sheet.dart';
 import 'package:aptechka/core/ui/settings_list.dart';
@@ -111,6 +112,20 @@ class HelpScreen extends ConsumerWidget {
                   title: answer.question,
                   onTap: () => _show(context, answer),
                 ),
+            ],
+          ),
+        ),
+        // Not in Figma: the support address appeared at launch
+        // (docs/launch.md, 2026-12-07).
+        SettingsSection(
+          title: 'Не нашли ответ?',
+          child: SettingsGroup(
+            children: [
+              SettingsRow(
+                title: 'Написать в поддержку',
+                subtitle: supportEmail,
+                onTap: () => writeToSupport(context),
+              ),
             ],
           ),
         ),

@@ -8,6 +8,7 @@ import 'package:aptechka/features/inventory/application/medicine_controller.dart
 import 'package:aptechka/features/settings/domain/app_settings.dart';
 import 'package:aptechka/features/settings/domain/backup_codec.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -278,6 +279,45 @@ void main() {
     expect(find.textContaining('сейчас за 30 дней'), findsOneWidget);
     await tapText(tester, 'Изменить порог');
     expect(find.text('Когда предупреждать'), findsWidgets);
+    appRouter.go(AppRoutes.settingsHelp);
+    await tester.pumpAndSettle();
+    // The phone has no mail app: the address is copied instead.
+    final launched = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/url_launcher'),
+      (call) async {
+        launched.add((call.arguments as Map)['url']);
+        return false;
+      },
+    );
+    Object? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'];
+        }
+        return null;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('plugins.flutter.io/url_launcher'),
+        null,
+      );
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      );
+    });
+    await tapText(tester, 'Написать в поддержку');
+    expect(launched.single, startsWith('mailto:aptechkin-app@yandex.ru'));
+    expect(copied, 'aptechkin-app@yandex.ru');
+    expect(
+      find.text('Адрес скопирован: aptechkin-app@yandex.ru'),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 5));
     appRouter.go(AppRoutes.settingsAbout);
     await tester.pumpAndSettle();
     expect(find.text('Версия 1.0 (1)'), findsOneWidget);
