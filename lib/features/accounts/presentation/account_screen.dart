@@ -1,3 +1,4 @@
+import 'package:aptechka/core/platform/device_words.dart';
 import 'package:aptechka/app/routes.dart';
 import 'package:aptechka/core/design/design.dart';
 import 'package:aptechka/core/ui/app_button.dart';
@@ -54,7 +55,7 @@ class AccountScreen extends ConsumerWidget {
               tone: StatusBannerTone.info,
               title: account.consentSigned
                   ? 'Обновилось согласие'
-                  : 'Аптечки только на этом телефоне',
+                  : 'Аптечки только ${onThisDevice()}',
               text:
                   'Чтобы хранить их в облаке, подпишите согласие на '
                   'обработку данных о здоровье.',
@@ -111,7 +112,7 @@ class AccountScreen extends ConsumerWidget {
       context: context,
       title: 'Выйти из аккаунта?',
       subtitle: !cloud
-          ? 'Аптечки останутся на этом телефоне — с ними можно работать и '
+          ? 'Аптечки останутся ${onThisDevice()} — с ними можно работать и '
                 'без аккаунта.'
           : unsaved
           // Not drawn: the last changes have not reached the cloud.

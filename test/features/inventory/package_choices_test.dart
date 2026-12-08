@@ -146,7 +146,7 @@ void main() {
         .medicines
         .last;
     expect(appRouter.state.uri.path, AppRoutes.medicine(added.id));
-    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 9));
     await tester.pumpAndSettle();
   });
 

@@ -79,7 +79,7 @@ void main() {
   }
 
   Future<void> wait(WidgetTester tester) async {
-    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 9));
     await tester.pumpAndSettle();
   }
 

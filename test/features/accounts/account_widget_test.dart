@@ -71,7 +71,7 @@ void main() {
 
   /// Lets the toast timer run out so no timer is left pending.
   Future<void> finishToast(WidgetTester tester) =>
-      tester.pump(const Duration(seconds: 5));
+      tester.pump(const Duration(seconds: 9));
 
   Future<void> signIn(WidgetTester tester) async {
     await tapText(tester, 'Войти в аккаунт');

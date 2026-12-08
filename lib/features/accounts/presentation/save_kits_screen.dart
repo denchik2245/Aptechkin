@@ -1,3 +1,4 @@
+import 'package:aptechka/core/platform/device_words.dart';
 import 'package:aptechka/app/routes.dart';
 import 'package:aptechka/core/design/design.dart';
 import 'package:aptechka/core/ui/app_button.dart';
@@ -71,9 +72,9 @@ class _SaveKitsScreenState extends ConsumerState<SaveKitsScreen> {
               'облаке.',
         ),
         SettingsSection(
-          title: 'Аптечки на этом телефоне',
+          title: 'Аптечки ${onThisDevice()}',
           footnote: kits.isEmpty
-              ? 'Все аптечки этого телефона уже в облаке.'
+              ? 'Все аптечки ${ofThisDevice()} уже в облаке.'
               : 'Вместе с упаковками сохраним места хранения, курсы и '
                     'историю приёма. Если запустить ещё раз, дубликатов не '
                     'будет.',

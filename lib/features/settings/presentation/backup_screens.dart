@@ -1,3 +1,4 @@
+import 'package:aptechka/core/platform/device_words.dart';
 import 'dart:math' as math;
 
 import 'package:aptechka/app/routes.dart';
@@ -167,7 +168,7 @@ class BackupScreen extends ConsumerWidget {
                 icon: 'restore',
                 iconColor: palette.iconTileNeutral,
                 title: 'Восстановить из файла',
-                subtitle: 'Заменит данные на этом телефоне',
+                subtitle: 'Заменит данные ${onThisDevice()}',
                 onTap: () async {
                   final pick = await pickBackupFile(ref);
                   if (pick != null && context.mounted) {
@@ -328,7 +329,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Заменить данные на этом телефоне?',
+              'Заменить данные ${onThisDevice()}?',
               style: AppTypography.h3.copyWith(color: palette.textPrimary),
             ),
             const SizedBox(height: 6),
@@ -438,7 +439,7 @@ class _RestoreScreenState extends ConsumerState<RestoreScreen> {
         text: '${restored.contentsLabel}. Настройки из копии применены.',
       ),
       SettingsSection(
-        title: 'Проверьте на этом телефоне',
+        title: 'Проверьте ${onThisDevice()}',
         child: SettingsGroup(
           children: [
             SettingsRow(

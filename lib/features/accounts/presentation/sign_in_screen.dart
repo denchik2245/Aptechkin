@@ -1,3 +1,4 @@
+import 'package:aptechka/core/platform/device_words.dart';
 import 'dart:async';
 
 import 'package:aptechka/app/routes.dart';
@@ -103,7 +104,7 @@ class SignInScreen extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Text(
                 'После входа выберете, какие аптечки сохранить. Без входа всё '
-                'продолжит работать на этом телефоне.',
+                'продолжит работать ${onThisDevice()}.',
                 style: AppTypography.bodySmall.copyWith(
                   color: palette.textSecondary,
                 ),
@@ -215,14 +216,16 @@ class _EmailSignInScreenState extends ConsumerState<EmailSignInScreen> {
     );
     if (!done || !mounted) return;
     context.go(AppRoutes.settings);
-    showAppToast(context, 'Вы вошли в аккаунт');
     // «После входа выберете, какие аптечки сохранить» (1160:24930) — once
-    // the health-data consent is signed.
+    // the health-data consent is signed. No toast over those screens:
+    // it would cover their bottom buttons («Подписать кодом из письма»).
     final account = ref.read(accountProvider).asData?.value.account;
     if (account != null && account.cloudEnabled) {
       context.push(AppRoutes.settingsSaveKits);
     } else if (account != null && account.needsConsent) {
       context.push(AppRoutes.settingsConsent);
+    } else {
+      showAppToast(context, 'Вы вошли в аккаунт');
     }
   }
 

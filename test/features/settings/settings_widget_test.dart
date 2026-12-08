@@ -254,7 +254,7 @@ void main() {
     );
 
     // Let the «Копия не сохранена» toast go away.
-    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 9));
     await tester.pumpAndSettle();
 
     files.closeSheet = false;
@@ -317,7 +317,7 @@ void main() {
       find.text('Адрес скопирован: aptechkin-app@yandex.ru'),
       findsOneWidget,
     );
-    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 9));
     appRouter.go(AppRoutes.settingsAbout);
     await tester.pumpAndSettle();
     expect(find.text('Версия 1.0 (1)'), findsOneWidget);

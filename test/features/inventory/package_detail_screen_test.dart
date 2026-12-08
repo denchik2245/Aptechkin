@@ -384,7 +384,7 @@ void main() {
     );
     expect(find.text('Амброксол убран из аптечки'), findsOneWidget);
     // Let the toast time out.
-    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 9));
   });
 
   testWidgets('device: stock off, note and no expiry', (tester) async {

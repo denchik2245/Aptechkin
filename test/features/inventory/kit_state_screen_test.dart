@@ -126,7 +126,7 @@ void main() {
     await tester.tap(find.text('Убрать Ибупрофен'));
     await tester.pumpAndSettle();
     expect(find.text('Ибупрофен убран из аптечки'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 6));
+    await tester.pump(const Duration(seconds: 9));
     await tester.pumpAndSettle();
   });
 

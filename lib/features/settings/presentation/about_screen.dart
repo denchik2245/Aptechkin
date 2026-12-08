@@ -1,3 +1,4 @@
+import 'package:aptechka/core/platform/device_words.dart';
 import 'package:aptechka/core/widgets/app_icon_image.dart';
 import 'package:aptechka/app/app_info.dart';
 import 'package:aptechka/core/design/design.dart';
@@ -45,7 +46,7 @@ class AboutScreen extends StatelessWidget {
           title: 'Ваши данные',
           child: SettingsCard(
             child: Text(
-              'Без входа всё хранится только на этом телефоне, со входом — ещё '
+              'Без входа всё хранится только ${onThisDevice()}, со входом — ещё '
               'и в облаке, в вашем аккаунте. Делиться можно отдельной '
               'аптечкой: курсы лечения и история приёма видны только вам.',
               style: note,

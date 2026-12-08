@@ -227,87 +227,97 @@ class CourseDetailScreen extends ConsumerWidget {
           )
         else
           const Text('Назначение не прикреплено'),
-        TreatmentSection(
-          'Последние дни',
-          trailing: TextButton(
-            onPressed: () => context.push(AppRoutes.courseHistory(id)),
-            child: const Text('Вся история'),
+        if (c.recentDays(now).isNotEmpty) ...[
+          TreatmentSection(
+            'Последние дни',
+            trailing: TextButton(
+              onPressed: () => context.push(AppRoutes.courseHistory(id)),
+              child: const Text('Вся история'),
+            ),
           ),
-        ),
-        TreatmentCard(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              children: [
-                for (var i = 0; i < 3; i++)
-                  Builder(
-                    builder: (context) {
-                      final day = DateTime(now.year, now.month, now.day - i);
-                      final slots = TreatmentSchedule.forDay(
-                        state,
-                        day,
-                        courseId: id,
-                        history: true,
-                      );
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: InkWell(
-                          onTap: () =>
-                              context.push(AppRoutes.courseHistory(id)),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  '${i == 0
-                                      ? 'Сегодня, '
-                                      : i == 1
-                                      ? 'Вчера, '
-                                      : ''}${treatmentDate(day)}',
-                                  style: Theme.of(context).textTheme.bodySmall,
+          TreatmentCard(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                children: [
+                  for (final day in c.recentDays(now))
+                    Builder(
+                      builder: (context) {
+                        final i = DateTime(
+                          now.year,
+                          now.month,
+                          now.day,
+                        ).difference(day).inDays;
+                        final slots = TreatmentSchedule.forDay(
+                          state,
+                          day,
+                          courseId: id,
+                          history: true,
+                        );
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: InkWell(
+                            onTap: () =>
+                                context.push(AppRoutes.courseHistory(id)),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${i == 0
+                                        ? 'Сегодня, '
+                                        : i == 1
+                                        ? 'Вчера, '
+                                        : ''}${treatmentDate(day)}',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall,
+                                  ),
                                 ),
-                              ),
-                              ...slots
-                                  .take(7)
-                                  .map(
-                                    (s) => Padding(
-                                      padding: const EdgeInsets.only(right: 4),
-                                      child: Container(
-                                        width: 8,
-                                        height: 8,
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          color:
-                                              s.record?.status ==
-                                                  IntakeStatus.taken
-                                              ? Colors.green
-                                              : s.record?.status ==
-                                                    IntakeStatus.skipped
-                                              ? Colors.red
-                                              : Theme.of(context)
-                                                    .scaffoldBackgroundColor,
-                                          border: Border.all(
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .outlineVariant,
+                                ...slots
+                                    .take(7)
+                                    .map(
+                                      (s) => Padding(
+                                        padding: const EdgeInsets.only(
+                                          right: 4,
+                                        ),
+                                        child: Container(
+                                          width: 8,
+                                          height: 8,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color:
+                                                s.record?.status ==
+                                                    IntakeStatus.taken
+                                                ? Colors.green
+                                                : s.record?.status ==
+                                                      IntakeStatus.skipped
+                                                ? Colors.red
+                                                : Theme.of(context)
+                                                      .scaffoldBackgroundColor,
+                                            border: Border.all(
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .outlineVariant,
+                                            ),
                                           ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                              Text(
-                                '${slots.where((s) => s.marked).length} из ${slots.length}',
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            ],
+                                Text(
+                                  '${slots.where((s) => s.marked).length} из ${slots.length}',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                      );
-                    },
-                  ),
-              ],
+                        );
+                      },
+                    ),
+                ],
+              ),
             ),
           ),
-        ),
+        ],
         if (!done) ...[
           const TreatmentSection('Напоминания'),
           TextButton(

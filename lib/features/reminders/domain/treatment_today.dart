@@ -132,6 +132,22 @@ TreatmentIntake? currentIntake(
   return slots.where((s) => !s.marked && !s.dueAt.isAfter(now)).lastOrNull;
 }
 
+/// The badge of the «intake now» card. «сейчас» only while the intake is
+/// less than an hour late; later the planned time, so an 08:00 intake at
+/// 13:19 does not read as due now. After «Отложить» — «отложено до …».
+String intakeNowBadge(TreatmentIntake intake, DateTime now) {
+  String hm(DateTime d) =>
+      '${d.hour.toString().padLeft(2, '0')}:'
+      '${d.minute.toString().padLeft(2, '0')}';
+  final person = intakePerson(intake);
+  final deferred = intake.record?.deferredUntil;
+  if (deferred != null) return '$person · отложено до ${hm(deferred)}';
+  if (now.difference(intake.plannedAt) < const Duration(hours: 1)) {
+    return '$person · сейчас';
+  }
+  return '$person · не отмечено с ${hm(intake.plannedAt)}';
+}
+
 /// The first intakes after [day]: their time and drug names.
 class NextIntake {
   const NextIntake(this.at, this.names);

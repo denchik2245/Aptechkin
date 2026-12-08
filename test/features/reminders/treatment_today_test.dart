@@ -199,4 +199,46 @@ void main() {
     expect(nextIntakeAfter(s, today, person: 'Миша'), isNull);
     expect(nextIntakeLabel(null, now), 'Других запланированных приёмов нет');
   });
+
+  test('«сейчас» only within an hour of the planned time', () {
+    TreatmentIntake at(int hour, {IntakeRecord? rec}) => TreatmentIntake(
+      reminder('r$hour', 'ibu', hour),
+      drug('ibu', 'Ибупрофен', '200 мг'),
+      today,
+      rec,
+      null,
+    );
+    expect(intakeNowBadge(at(13), now), 'Я · сейчас');
+    expect(intakeNowBadge(at(12), now), 'Я · не отмечено с 12:00');
+    expect(intakeNowBadge(at(8), now), 'Я · не отмечено с 08:00');
+    expect(
+      intakeNowBadge(
+        at(
+          8,
+          rec: record(
+            'r8',
+            IntakeStatus.deferred,
+            deferredUntil: DateTime(2026, 10, 29, 13, 20),
+          ),
+        ),
+        now,
+      ),
+      'Я · отложено до 13:20',
+    );
+  });
+
+  test('«Последние дни» are only days of the course', () {
+    final course = TreatmentCourse(
+      id: 'c',
+      name: 'Простуда',
+      person: 'Я',
+      startsAt: DateTime(2026, 10, 28),
+      durationDays: 5,
+    );
+    expect(course.recentDays(now), [today, DateTime(2026, 10, 28)]);
+    expect(
+      course.copyWith(startsAt: DateTime(2026, 11, 2)).recentDays(now),
+      isEmpty,
+    );
+  });
 }

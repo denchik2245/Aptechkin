@@ -51,6 +51,14 @@ class TreatmentCourse {
       (endsAt == null || !treatmentDay(day).isAfter(endsAt!)) &&
       (completedAt == null ||
           !treatmentDay(day).isAfter(treatmentDay(completedAt!)));
+
+  /// The last [count] days up to [now] that belong to the course, newest
+  /// first: «Последние дни» in the course card. Empty before the start.
+  List<DateTime> recentDays(DateTime now, {int count = 3}) => [
+    for (var i = 0; i < count; i++)
+      if (includes(DateTime(now.year, now.month, now.day - i)))
+        DateTime(now.year, now.month, now.day - i),
+  ];
   int dayNumber(DateTime day) => (treatmentDaysBetween(startsAt, day) + 1)
       .clamp(0, durationDays ?? 100000);
   TreatmentCourse copyWith({

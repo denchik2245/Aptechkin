@@ -113,7 +113,7 @@ class PackageFormDriver {
   /// Saves and lets the «… добавлен в «Дом»» toast (4 s) go away.
   Future<void> save() async {
     await tap(find.byKey(const ValueKey('package-save')));
-    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 9));
     await tester.pumpAndSettle();
   }
 }

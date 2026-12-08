@@ -1,3 +1,4 @@
+import 'package:aptechka/core/platform/device_words.dart';
 import 'package:aptechka/core/utils/date_labels.dart';
 
 /// Where saving the kits to the account stands.
@@ -76,7 +77,7 @@ String cloudSavedLabel(DateTime at, DateTime now) {
 /// text and whether the dot is green.
 ({String text, bool ok}) cloudStatusLine(CloudSyncState sync, DateTime now) {
   if (!sync.enabled || !sync.hasKits) {
-    return (text: 'Сохранено только на этом телефоне', ok: false);
+    return (text: 'Сохранено только ${onThisDevice()}', ok: false);
   }
   if (sync.phase == CloudSyncPhase.failed) {
     return (

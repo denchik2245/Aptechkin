@@ -8,11 +8,22 @@ class KitSummary {
     required this.total,
     required this.expired,
     required this.soon,
+    this.noDate = 0,
   });
 
   final int total;
   final int expired;
   final int soon;
+
+  /// Medicines without an expiry date.
+  final int noDate;
+
+  /// Nothing expired or expiring, but no medicine has a date either:
+  /// «Срок не указан» rather than «В норме».
+  bool get onlyNoDate => total > 0 && noDate == total;
+
+  /// The calm label when nothing is expired or expiring soon.
+  String get calmLabel => onlyNoDate ? 'Срок не указан' : 'В норме';
 }
 
 /// Pure state transitions for kits. The controller only persists results,
@@ -25,17 +36,25 @@ extension KitOperations on AppState {
     final items = medicinesIn(pharmacyId);
     var expired = 0;
     var soon = 0;
+    var noDate = 0;
     for (final item in items) {
       switch (item.statusAt(now, warningDays: settings.expiryWarningDays)) {
         case MedicineStatus.expired:
           expired++;
         case MedicineStatus.expiringSoon:
           soon++;
-        case MedicineStatus.okay || MedicineStatus.unknown:
+        case MedicineStatus.unknown:
+          noDate++;
+        case MedicineStatus.okay:
           break;
       }
     }
-    return KitSummary(total: items.length, expired: expired, soon: soon);
+    return KitSummary(
+      total: items.length,
+      expired: expired,
+      soon: soon,
+      noDate: noDate,
+    );
   }
 
   /// Kit names are unique per profile, compared without case and spaces.

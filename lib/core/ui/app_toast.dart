@@ -17,7 +17,7 @@ void showAppToast(
   String message, {
   String? actionLabel,
   VoidCallback? onAction,
-  Duration duration = const Duration(seconds: 4),
+  Duration? duration,
   double bottomOffset = kToastAboveTabBar,
 }) {
   hideAppToast();
@@ -53,8 +53,16 @@ void showAppToast(
   );
   _current = entry;
   overlay.insert(entry);
-  _timer = Timer(duration, hideAppToast);
+  _timer = Timer(
+    duration ?? toastDuration(hasAction: actionLabel != null),
+    hideAppToast,
+  );
 }
+
+/// How long a toast stays: one with an action («Отменить») stays longer,
+/// so there is time to read it and reach the button.
+Duration toastDuration({required bool hasAction}) =>
+    Duration(seconds: hasAction ? 8 : 4);
 
 void hideAppToast() {
   _timer?.cancel();

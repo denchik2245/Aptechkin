@@ -1,3 +1,4 @@
+import 'package:aptechka/core/platform/device_words.dart';
 import 'dart:async';
 
 import 'package:aptechka/app/routes.dart';
@@ -115,7 +116,7 @@ class _ConsentScreenState extends ConsumerState<ConsentScreen> {
               : 'Согласие на хранение в облаке',
           text: account != null && account.consentSigned
               ? 'Мы изменили текст согласия. Пока вы его не подпишете, '
-                    'аптечки сохраняются только на этом телефоне.'
+                    'аптечки сохраняются только ${onThisDevice()}.'
               : 'Названия лекарств и история приёма могут говорить о '
                     'здоровье. По закону хранить их на сервере можно только с '
                     'вашего письменного согласия — его подписывают кодом из '

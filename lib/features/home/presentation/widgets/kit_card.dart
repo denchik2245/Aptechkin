@@ -104,8 +104,8 @@ class _Foot extends StatelessWidget {
     final expiry = ExpirySummary(
       expired: summary.expired,
       soon: summary.soon,
-      empty: empty,
-      okLabel: empty ? 'Нет лекарств' : 'В норме',
+      empty: empty || summary.onlyNoDate,
+      okLabel: empty ? 'Нет лекарств' : summary.calmLabel,
     );
     Widget count(CrossAxisAlignment align) => Column(
       crossAxisAlignment: align,

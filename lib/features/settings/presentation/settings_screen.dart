@@ -1,3 +1,4 @@
+import 'package:aptechka/core/platform/device_words.dart';
 import 'package:aptechka/app/app_info.dart';
 import 'package:aptechka/app/routes.dart';
 import 'package:aptechka/core/design/design.dart';
@@ -73,7 +74,7 @@ class SettingsScreen extends ConsumerWidget {
                           text:
                               'Аптечки сохранятся в облаке и появятся на новом '
                               'телефоне',
-                          status: 'Сохранено только на этом телефоне',
+                          status: 'Сохранено только ${onThisDevice()}',
                           statusColor: palette.warning,
                           onTap: () => context.push(AppRoutes.settingsSignIn),
                         )

@@ -52,6 +52,38 @@ void main() {
     expect((summary.total, summary.expired, summary.soon), (2, 1, 1));
   });
 
+  test('a kit where no medicine has a date is not «В норме»', () {
+    Medicine undated(String id) => Medicine(
+      id: id,
+      pharmacyId: 'home',
+      name: id,
+      form: 'Таблетки',
+      dosage: '',
+      quantity: 1,
+      unit: 'шт.',
+      location: '',
+    );
+    final onlyUndated = AppState(
+      pharmacies: [kit('home', 'Дом')],
+      selectedPharmacyId: 'home',
+      medicines: [undated('x')],
+      reminders: const [],
+      intakeRecords: const [],
+    ).summaryOf('home', now);
+    expect(onlyUndated.noDate, 1);
+    expect(onlyUndated.calmLabel, 'Срок не указан');
+
+    final mixed = AppState(
+      pharmacies: [kit('home', 'Дом')],
+      selectedPharmacyId: 'home',
+      medicines: [undated('x'), medicine('a', 'home')],
+      reminders: const [],
+      intakeRecords: const [],
+    ).summaryOf('home', now);
+    expect(mixed.calmLabel, 'В норме');
+    expect(state.summaryOf('home', now).calmLabel, 'В норме');
+  });
+
   test('kit names are unique ignoring case and spaces', () {
     expect(state.isKitNameTaken(' дом '), isTrue);
     expect(state.isKitNameTaken('Дом', exceptId: 'home'), isFalse);

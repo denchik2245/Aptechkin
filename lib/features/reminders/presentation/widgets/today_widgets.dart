@@ -295,10 +295,14 @@ class IntakeNowCard extends StatelessWidget {
     required this.onTaken,
     required this.onDefer,
     required this.onSkip,
+    this.now,
     super.key,
   });
 
   final TreatmentIntake intake;
+
+  /// The clock for the badge; the current time when null.
+  final DateTime? now;
   final VoidCallback onTaken;
   final VoidCallback onDefer;
   final VoidCallback onSkip;
@@ -306,12 +310,7 @@ class IntakeNowCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final deferred = intake.record?.deferredUntil;
-    final badge = deferred == null
-        ? '${intakePerson(intake)} · сейчас'
-        : '${intakePerson(intake)} · отложено до '
-              '${deferred.hour.toString().padLeft(2, '0')}:'
-              '${deferred.minute.toString().padLeft(2, '0')}';
+    final badge = intakeNowBadge(intake, now ?? DateTime.now());
     final details = intakeDetails(intake);
     return Container(
       padding: const EdgeInsets.all(16),

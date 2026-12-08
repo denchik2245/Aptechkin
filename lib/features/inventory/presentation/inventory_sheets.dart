@@ -33,7 +33,7 @@ class KitStatusLine extends StatelessWidget {
       if (summary.expired > 0) ExpirySummary.expiredLabel(summary.expired),
       if (summary.soon > 0) '${summary.soon} скоро',
     ];
-    return parts.isEmpty ? 'В норме' : parts.join(' · ');
+    return parts.isEmpty ? summary.calmLabel : parts.join(' · ');
   }
 
   @override
@@ -42,6 +42,8 @@ class KitStatusLine extends StatelessWidget {
         ? 'status-fail-16'
         : summary.soon > 0
         ? 'status-soon-16'
+        : summary.onlyNoDate
+        ? 'status-empty-16'
         : 'status-ok-16';
     return Row(
       children: [

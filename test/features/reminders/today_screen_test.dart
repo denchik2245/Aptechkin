@@ -87,7 +87,10 @@ void main() {
     expect(find.text('Все'), findsOneWidget);
     expect(find.textContaining('Сегодня, '), findsOneWidget);
     expect(find.text('Принято 1 из 2'), findsOneWidget);
-    expect(find.text('Я · сейчас'), findsOneWidget);
+    expect(
+      find.textContaining(RegExp(r'^Я · (сейчас|не отмечено с 00:00)$')),
+      findsOneWidget,
+    );
     expect(find.text('Нет запланированных приёмов'), findsNWidgets(2));
     expect(find.textContaining('Принято в '), findsOneWidget);
 
@@ -100,7 +103,10 @@ void main() {
     expect(find.text('Принято 1 из 1'), findsOneWidget);
     expect(find.text('Все приёмы на сегодня отмечены'), findsOneWidget);
     expect(find.textContaining('Следующий — завтра в 00:00'), findsOneWidget);
-    expect(find.text('Я · сейчас'), findsNothing);
+    expect(
+      find.textContaining(RegExp(r'^Я · (сейчас|не отмечено)')),
+      findsNothing,
+    );
     expect(tester.takeException(), isNull);
   });
 }
