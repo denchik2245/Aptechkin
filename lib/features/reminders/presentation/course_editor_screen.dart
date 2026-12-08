@@ -46,7 +46,8 @@ class _CourseEditorState extends ConsumerState<CourseEditorScreen> {
   int repeatMinutes = 10;
   String visibility = 'Только я';
   List<MedicationReminder> reminders = [];
-  final people = <String>{'Я', 'Мама', 'Миша'};
+  // «Я» and the people of existing courses (initState); others via «+ Добавить».
+  final people = <String>{'Я'};
   TreatmentCourse? original;
   @override
   void initState() {
@@ -622,33 +623,8 @@ class _CourseEditorState extends ConsumerState<CourseEditorScreen> {
       stockAlert,
       onChanged: (v) => setState(() => stockAlert = v),
     ),
-    const TreatmentSection('Близкие'),
-    TreatmentSwitch(
-      'Сообщать о пропуске приёма',
-      notifyFamily,
-      onChanged: (v) => setState(() => notifyFamily = v),
-    ),
-    const Text('Например, чтобы вы знали, если мама пропустит приём'),
-    const SizedBox(height: 8),
-    TreatmentSelect(
-      'Кто видит курс',
-      visibility,
-      onTap: () async {
-        final v = await treatmentChoice(context, 'Кто видит курс', [
-          'Только я',
-          ...people.where((p) => p != 'Я'),
-        ], visibility);
-        if (v != null && mounted) setState(() => visibility = v);
-      },
-    ),
-    const Text(
-      'Общая аптечка остаётся общей, а курсы и назначения видите только вы и те, кого вы добавите',
-    ),
-    const SizedBox(height: 12),
-    Text(
-      'В прототипе настройки сохраняются локально. Системные уведомления и отправка близким пока не подключены.',
-      style: Theme.of(context).textTheme.bodySmall,
-    ),
+    // «Близкие» (notify on a missed intake, who sees the course) come with
+    // shared access; until then the fields are kept as they are, not shown.
   ];
   Future<void> next(AppState state) async {
     if (step == 0) {

@@ -61,11 +61,8 @@ class SignInScreen extends ConsumerWidget {
           children: [
             for (final (icon, title, text) in const [
               ('check', 'Ничего не пропадёт', 'При смене или потере телефона'),
-              (
-                'family',
-                'Общие аптечки с семьёй',
-                'Изменения видят все участники',
-              ),
+              // Figma has «Общие аптечки с семьёй» here: it returns with
+              // shared access (2026-12-08, not promised before it works).
               (
                 'lock',
                 'Лечение остаётся личным',

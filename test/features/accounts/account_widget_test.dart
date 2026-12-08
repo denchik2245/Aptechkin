@@ -89,6 +89,8 @@ void main() {
     await tapText(tester, 'Войти в аккаунт');
     expect(find.text('Сохраняйте аптечки в облаке'), findsOneWidget);
     expect(find.text('Лечение остаётся личным'), findsOneWidget);
+    // Shared kits are not there yet, so they are not promised.
+    expect(find.text('Общие аптечки с семьёй'), findsNothing);
     // No Yandex sign-in on the server yet.
     expect(find.text('Войти с Яндекс ID'), findsNothing);
 

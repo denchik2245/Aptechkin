@@ -99,6 +99,9 @@ void main() {
       await tester.tap(find.byTooltip('Добавить курс'));
       await tester.pumpAndSettle();
       await capture(tester, 'new');
+      // No made-up people: only «Я» until courses for others exist.
+      expect(find.text('Мама'), findsNothing);
+      expect(find.text('Миша'), findsNothing);
       await tester.enterText(find.byType(TextFormField), 'Мой курс');
       await reveal(tester, find.text('Далее'));
       await tester.tap(find.text('Далее'));
@@ -118,6 +121,10 @@ void main() {
       await tester.tap(find.text('Далее'));
       await tester.pumpAndSettle();
       await capture(tester, 'settings');
+      // Settings that do nothing yet are not shown.
+      expect(find.text('Сообщать о пропуске приёма'), findsNothing);
+      expect(find.text('Кто видит курс'), findsNothing);
+      expect(find.textContaining('В прототипе'), findsNothing);
       await reveal(tester, find.text('Создать курс'));
       await tester.tap(find.text('Создать курс'));
       await tester.pumpAndSettle();

@@ -22,6 +22,8 @@ APK (SDK тоже в `.tooling`, в PATH его нет; в `platforms/` есть
 ANDROID_HOME=$PWD/.tooling/android-sdk JAVA_HOME=$(/usr/libexec/java_home -v 17) ./.tooling/flutter/bin/flutter build apk --release
 ```
 
+На Windows (с 2026-12-08) JDK 17 тоже в `.tooling`: `ANDROID_HOME=$PWD/.tooling/android-sdk JAVA_HOME=$PWD/.tooling/jdk-17 ./.tooling/flutter/bin/flutter build apk --release`. Ключ подписи RuStore — `C:\Users\denis\aptechkin-release.jks`, пароль — только в `android/key.properties` (не в Git); на Mac нужны копия ключа и свой `key.properties` с путём к ней. Пароль в чат и в документы не выводить.
+
 Просмотр web-сборки: `.claude/launch.json` → конфигурация `web-release` (`node tools/serve_web.js`, порт 5180; сервер сжимает файлы gzip и отвечает 304 по ETag, с телефона в той же Wi-Fi — `http://<IP Mac>:5180`). После пересборки в браузере сбрасывать service worker и кэш, иначе показывается старая версия:
 
 ```js
