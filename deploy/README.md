@@ -18,7 +18,7 @@ tar --exclude='.data' --exclude='__pycache__' --exclude='tests' -cf - server dep
 tar -cf - -C build/web . | ssh -i ~/.ssh/aptechkin_server root@31.128.36.31 'rm -rf /srv/aptechkin/web.new && mkdir /srv/aptechkin/web.new && tar -xf - -C /srv/aptechkin/web.new && rm -rf /srv/aptechkin/web && mv /srv/aptechkin/web.new /srv/aptechkin/web && chmod -R a+rX /srv/aptechkin/web && systemctl restart aptechkin-api'
 ```
 
-На Mac перед `tar` — `export COPYFILE_DISABLE=1`, иначе на сервер попадут файлы `._*`. Строки «Ignoring unknown extended header keyword» при распаковке безвредны, их убирает `tar --no-xattrs`. Последняя выкладка только web — 2026-12-10, прежняя версия в `web.prev-20261210-174421`.
+На Mac перед `tar` — `export COPYFILE_DISABLE=1`, иначе на сервер попадут файлы `._*`. Строки «Ignoring unknown extended header keyword» при распаковке безвредны, их убирает `tar --no-xattrs`. Последняя выкладка только web — 2026-12-11 (`cbbaca6`), прежняя версия в `web.prev-20261210-203022` (время сервера, UTC).
 
 Если меняется база или согласие, код и web-версию переключать вместе: загрузить в `app.new` и `web.new`, остановить API, снять копию базы в `backups/accounts-before-….sqlite.gz`, переименовать папки (`app` → `app.prev-…`, `app.new` → `app`, так же `web`), запустить API. Откат — вернуть папки и копию базы. Так выложено 2026-12-10 (`app.prev-20261210-053339`, `web.prev-20261210-053339`).
 
