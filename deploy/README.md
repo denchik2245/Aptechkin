@@ -6,7 +6,7 @@
 |---|---|
 | Хостинг | Beget, облако, Санкт-Петербург, 1 ядро / 1 ГБ / 10 ГБ NVMe, 480 ₽/мес (посуточно); бесплатные автоматические копии сервера у Beget |
 | Адрес | `31.128.36.31`, домен **aptechkin-app.ru** (+ `www`), DNS — в панели Beget (A-записи на этот IP) |
-| Вход | `ssh -i ~/.ssh/aptechkin_server root@31.128.36.31` — только по ключу, пароли в SSH выключены |
+| Вход | `ssh -i ~/.ssh/aptechkin_server root@31.128.36.31` — только по ключу, пароли в SSH выключены. У каждого компьютера свой ключ под этим именем: Windows и Mac (с 2026-12-10, строка `aptechkin-mac-2026-12-10` в `authorized_keys`) |
 | Состояние | Caddy, API (`aptechkin-api`, `APP_MODE=production`), копии базы (`aptechkin-backup.timer`), ufw (22, 80, 443). Почта для кодов — Яндекс Почта `aptechkin-app@yandex.ru` (отдельный профиль Яндекс ID «Аптечкин Приложение» на телефоне пользователя), пароль приложения записан командой `aptechkin-set-smtp` на сервере (спрашивает пароль, проверяет вход в smtp.yandex.ru, включает production). Сменить пароль: `ssh -t -i ~/.ssh/aptechkin_server root@31.128.36.31 aptechkin-set-smtp` |
 
 Обновить сервер с компьютера (из корня проекта, Git Bash):
@@ -18,6 +18,11 @@ tar --exclude='.data' --exclude='__pycache__' --exclude='tests' -cf - server dep
 tar -cf - -C build/web . | ssh -i ~/.ssh/aptechkin_server root@31.128.36.31 'rm -rf /srv/aptechkin/web.new && mkdir /srv/aptechkin/web.new && tar -xf - -C /srv/aptechkin/web.new && rm -rf /srv/aptechkin/web && mv /srv/aptechkin/web.new /srv/aptechkin/web && chmod -R a+rX /srv/aptechkin/web && systemctl restart aptechkin-api'
 ```
 
+На Mac перед `tar` — `export COPYFILE_DISABLE=1`, иначе на сервер попадут файлы `._*`.
+
+Если меняется база или согласие, код и web-версию переключать вместе: загрузить в `app.new` и `web.new`, остановить API, снять копию базы в `backups/accounts-before-….sqlite.gz`, переименовать папки (`app` → `app.prev-…`, `app.new` → `app`, так же `web`), запустить API. Откат — вернуть папки и копию базы. Так выложено 2026-12-10 (`app.prev-20261210-053339`, `web.prev-20261210-053339`).
+
+Копии базы удаляются через 14 дней, только если имя заканчивается на `.sqlite.gz`. `accounts-before-push-20261208-083858.sqlite` без сжатия останется — удалить руками до 2026-12-22 (срок обещан в политике).
 
 ## Как устроено
 
