@@ -81,7 +81,7 @@ class NotificationsPromptScreen extends ConsumerWidget {
                             -111,
                             HeroImage('notifications-iphone', size: 280),
                           ),
-                          HeroItem(0, 82, _HowToAddCard()),
+                          HeroItem(0, 82, HowToAddCard()),
                         ],
                       )
                     : OnboardingHero(
@@ -157,9 +157,15 @@ class NotificationsPromptScreen extends ConsumerWidget {
 }
 
 /// «HowToAdd» (1356:16712): three numbered steps to add the site to the
-/// home screen.
-class _HowToAddCard extends StatelessWidget {
-  const _HowToAddCard();
+/// home screen. The first open in Safari (`HomeScreenTipScreen`) ends with
+/// its own [lastStep], without notifications.
+class HowToAddCard extends StatelessWidget {
+  const HowToAddCard({
+    this.lastStep = 'Откройте Аптечкин с экрана «Домой» и включите уведомления',
+    super.key,
+  });
+
+  final String lastStep;
 
   @override
   Widget build(BuildContext context) {
@@ -217,7 +223,7 @@ class _HowToAddCard extends StatelessWidget {
           const SizedBox(height: 12),
           step(2, 'Выберите «На экран „Домой“»', 'safari-add-home-24'),
           const SizedBox(height: 12),
-          step(3, 'Откройте Аптечкин с экрана «Домой» и включите уведомления'),
+          step(3, lastStep),
         ],
       ),
     );

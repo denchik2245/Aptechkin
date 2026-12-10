@@ -1,4 +1,5 @@
 import 'package:aptechka/core/theme/app_theme.dart';
+import 'package:aptechka/features/onboarding/presentation/home_screen_tip_screen.dart';
 import 'package:aptechka/features/onboarding/presentation/notifications_prompt_screen.dart';
 import 'package:aptechka/features/onboarding/presentation/onboarding_widgets.dart';
 import 'package:flutter/material.dart';
@@ -51,4 +52,31 @@ void main() {
     expect(find.text('Понятно'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final (width, scale) in [(390.0, 1.0), (320.0, 1.3)]) {
+    testWidgets('first open in Safari: home screen steps, $width × $scale', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: const HomeScreenTipScreen(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Как обычное\nприложение'), findsOneWidget);
+      expect(find.text('Выберите «На экран „Домой“»'), findsOneWidget);
+      expect(find.text('Откройте Аптечкин с экрана «Домой»'), findsOneWidget);
+      expect(find.text('Продолжить в Safari'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

@@ -452,25 +452,3 @@ class DrugVariantSteps {
 
   static const otherSize = 'Другое';
 }
-
-/// «таблетках», «суспензии»: the form after «бывает только в».
-String formPrepositional(String form) {
-  final lower = form.toLowerCase();
-  for (final (stem, word) in const [
-    ('таблет', 'таблетках'),
-    ('капсул', 'капсулах'),
-    ('суспенз', 'суспензии'),
-    ('сироп', 'сиропе'),
-    ('капл', 'каплях'),
-    ('мазь', 'мази'),
-    ('гел', 'геле'),
-    ('спрей', 'спрее'),
-    ('раствор', 'растворе'),
-    ('крем', 'креме'),
-    ('порош', 'порошке'),
-    ('свеч', 'свечах'),
-  ]) {
-    if (lower.startsWith(stem)) return word;
-  }
-  return 'форме «$form»';
-}

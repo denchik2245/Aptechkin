@@ -269,24 +269,33 @@ class _PackageDetailScreenState extends ConsumerState<PackageDetailScreen> {
               onEdit: canEdit ? () => _edit(package) : null,
             ),
             Expanded(
-              child: AsyncValueView(
-                value: value,
-                data: (state) {
-                  final package = state.medicines
-                      .where((m) => m.id == widget.packageId)
-                      .firstOrNull;
-                  if (package == null) {
-                    return Center(
-                      child: Text(
-                        'Упаковка не найдена',
-                        style: AppTypography.bodySmall.copyWith(
-                          color: palette.textSecondary,
+              child: Builder(
+                builder: (context) => AsyncValueView(
+                  value: value,
+                  data: (state) {
+                    final package = state.medicines
+                        .where((m) => m.id == widget.packageId)
+                        .firstOrNull;
+                    if (package == null) {
+                      return Center(
+                        child: Text(
+                          'Упаковка не найдена',
+                          style: AppTypography.bodySmall.copyWith(
+                            color: palette.textSecondary,
+                          ),
                         ),
-                      ),
+                      );
+                    }
+                    return _content(
+                      state,
+                      package,
+                      canEdit: canEdit,
+                      // Under the Scaffold: with `extendBody` its bottom is
+                      // the tab bar, not only the home indicator.
+                      bottomInset: MediaQuery.paddingOf(context).bottom,
                     );
-                  }
-                  return _content(state, package, canEdit: canEdit);
-                },
+                  },
+                ),
               ),
             ),
           ],
@@ -295,7 +304,12 @@ class _PackageDetailScreenState extends ConsumerState<PackageDetailScreen> {
     );
   }
 
-  Widget _content(AppState state, Medicine package, {required bool canEdit}) {
+  Widget _content(
+    AppState state,
+    Medicine package, {
+    required bool canEdit,
+    required double bottomInset,
+  }) {
     final palette = context.palette;
     final now = DateTime.now();
     final settings = state.settings;
@@ -337,7 +351,7 @@ class _PackageDetailScreenState extends ConsumerState<PackageDetailScreen> {
             AppSpacing.page,
             8,
             AppSpacing.page,
-            24 + MediaQuery.paddingOf(context).bottom,
+            24 + bottomInset,
           ),
           children: [
             if (alert != null) ...[
@@ -392,8 +406,7 @@ class _PackageDetailScreenState extends ConsumerState<PackageDetailScreen> {
               ),
               dimmed: isUsedUp(package),
               canEdit: canEdit,
-              shared:
-                  state.kitById(package.pharmacyId)?.isShared ?? false,
+              shared: state.kitById(package.pharmacyId)?.isShared ?? false,
             ),
             gap,
             PackageFacts(

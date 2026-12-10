@@ -354,12 +354,8 @@ class _DrugCatalogVariantsScreenState
         when _form == widget.initialForm && _dose == widget.initialDose) {
       return 'Выбрали как у вас ${kitLocativeLower(kit)} — можно поменять';
     }
-    if (!steps.showForm && !steps.showDose && steps.chosenForm != null) {
-      final form = formPrepositional(steps.chosenForm!);
-      final dose = steps.chosenDose;
-      return '${group.name} бывает только в $form'
-          '${dose == null ? '' : ' по $dose'} — осталось выбрать упаковку.';
-    }
+    // No «… бывает только в таблетках — осталось выбрать упаковку»: the
+    // title already names the dose (user's decision 2026-12-11).
     return null;
   }
 

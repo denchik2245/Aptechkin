@@ -62,11 +62,16 @@ class SwipeActionButton extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 6),
-              Text(
-                label,
-                maxLines: 1,
-                style: AppTypography.labelMedium.copyWith(
-                  color: palette.textPrimary,
+              // «Перенести» is wider than 64 on an iPhone (Manrope there is
+              // a little wider): shrink the caption, do not cut it.
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  style: AppTypography.labelMedium.copyWith(
+                    color: palette.textPrimary,
+                  ),
                 ),
               ),
             ],

@@ -10,6 +10,7 @@ import 'package:aptechka/features/inventory/data/drug_photo_catalog.dart';
 import 'package:aptechka/features/medicines/domain/stock_level.dart';
 import 'package:aptechka/features/reminders/domain/medication_reminder.dart';
 import 'package:aptechka/features/reminders/domain/treatment_course.dart';
+import 'package:aptechka/features/shell/presentation/app_shell.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -46,6 +47,7 @@ void main() {
     noExpiry: true,
     tracksStock: false,
     notes: 'Батарейка LR41.',
+    addedAt: today,
   );
   final expired = Medicine(
     id: 'expired',
@@ -535,5 +537,20 @@ void main() {
     expect(find.text('Убрать из аптечки'), findsNothing);
     expect(find.text('Перенести'), findsNothing);
     expect(find.byTooltip('Изменить'), findsNothing);
+  });
+
+  testWidgets('«Добавлено …» scrolls above the tab bar', (tester) async {
+    await pumpCard(tester, 'pills');
+    // The thermometer has an add date; the list ends with it.
+    appRouter.go(AppRoutes.medicine('device'));
+    await tester.pumpAndSettle();
+    final meta = find.textContaining('Добавлено');
+    await tester.drag(find.byType(ListView).last, const Offset(0, -2000));
+    await tester.pumpAndSettle();
+    final tabBar = find.byType(AppNavigationBar);
+    expect(
+      tester.getBottomLeft(meta).dy,
+      lessThanOrEqualTo(tester.getTopLeft(tabBar).dy),
+    );
   });
 }

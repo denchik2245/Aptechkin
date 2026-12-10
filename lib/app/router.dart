@@ -1,4 +1,5 @@
 import 'package:aptechka/app/routes.dart';
+import 'package:aptechka/core/platform/web_launch.dart';
 import 'package:aptechka/features/accounts/presentation/account_screen.dart';
 import 'package:aptechka/features/accounts/presentation/consent_screen.dart';
 import 'package:aptechka/features/accounts/presentation/invitation_screens.dart';
@@ -6,6 +7,7 @@ import 'package:aptechka/features/accounts/presentation/save_kits_screen.dart';
 import 'package:aptechka/features/accounts/presentation/shared_access_screen.dart';
 import 'package:aptechka/features/accounts/presentation/sign_in_screen.dart';
 import 'package:aptechka/features/onboarding/data/onboarding_store.dart';
+import 'package:aptechka/features/onboarding/presentation/home_screen_tip_screen.dart';
 import 'package:aptechka/features/onboarding/presentation/notifications_prompt_screen.dart';
 import 'package:aptechka/features/onboarding/presentation/onboarding_screen.dart';
 import 'package:aptechka/features/home/presentation/pharmacies_screen.dart';
@@ -46,6 +48,14 @@ final appRouter = GoRouter(
     final inOnboarding = state.matchedLocation.startsWith(AppRoutes.onboarding);
     // A person who came by an invitation sees it before the onboarding.
     final invited = state.matchedLocation.startsWith(AppRoutes.invitationRoot);
+    // In a Safari tab on an iPhone the first open explains the home screen:
+    // a home-screen app has its own storage, so better before any data.
+    if (OnboardingStore.shouldShowHomeScreenTip &&
+        isIphoneSafariTab &&
+        !invited &&
+        state.matchedLocation != AppRoutes.homeScreenTip) {
+      return AppRoutes.homeScreenTip;
+    }
     if (completed == false && !inOnboarding && !invited) {
       return AppRoutes.onboarding;
     }
@@ -59,6 +69,11 @@ final appRouter = GoRouter(
       parentNavigatorKey: _rootNavigatorKey,
       path: AppRoutes.onboarding,
       builder: (context, state) => const OnboardingScreen(),
+    ),
+    GoRoute(
+      parentNavigatorKey: _rootNavigatorKey,
+      path: AppRoutes.homeScreenTip,
+      builder: (context, state) => const HomeScreenTipScreen(),
     ),
     GoRoute(
       parentNavigatorKey: _rootNavigatorKey,
@@ -309,11 +324,10 @@ final appRouter = GoRouter(
     GoRoute(
       parentNavigatorKey: _rootNavigatorKey,
       path: '/kits/:kit/access',
-      builder: (context, state) =>
-          SharedAccessScreen(
-            key: ValueKey(state.pathParameters['kit']),
-            kitId: state.pathParameters['kit']!,
-          ),
+      builder: (context, state) => SharedAccessScreen(
+        key: ValueKey(state.pathParameters['kit']),
+        kitId: state.pathParameters['kit']!,
+      ),
     ),
     GoRoute(
       parentNavigatorKey: _rootNavigatorKey,

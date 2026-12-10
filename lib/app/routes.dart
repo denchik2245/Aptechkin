@@ -4,6 +4,10 @@ abstract final class AppRoutes {
   static const onboarding = '/onboarding';
   static const notificationsPrompt = '/onboarding/notifications';
 
+  /// First open in a Safari tab on an iPhone: how to add the site to the
+  /// home screen (layout of 1356:16667).
+  static const homeScreenTip = '/onboarding/home-screen';
+
   static const kits = '/';
   static const inventory = '/inventory';
   static const reminders = '/reminders';
