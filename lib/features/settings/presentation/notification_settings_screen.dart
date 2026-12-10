@@ -1,6 +1,7 @@
 import 'package:aptechka/app/routes.dart';
 import 'package:aptechka/core/platform/app_settings.dart';
 import 'package:aptechka/core/platform/notification_access.dart';
+import 'package:aptechka/core/ui/date_time_sheets.dart';
 import 'package:aptechka/core/ui/app_segmented.dart';
 import 'package:aptechka/core/ui/radio_card.dart';
 import 'package:aptechka/core/ui/settings_list.dart';
@@ -310,9 +311,10 @@ class DigestScheduleScreen extends ConsumerWidget {
                 title: 'Время',
                 value: timeLabel(settings.digestMinutes),
                 onTap: () async {
-                  final picked = await showTimePicker(
-                    context: context,
-                    initialTime: TimeOfDay(
+                  final picked = await showTimeSheet(
+                    context,
+                    title: 'Время сводки',
+                    initial: TimeOfDay(
                       hour: settings.digestMinutes ~/ 60,
                       minute: settings.digestMinutes % 60,
                     ),

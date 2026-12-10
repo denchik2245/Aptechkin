@@ -10,6 +10,7 @@ import 'package:aptechka/core/ui/app_field.dart';
 import 'package:aptechka/core/ui/app_segmented.dart';
 import 'package:aptechka/core/ui/app_select.dart';
 import 'package:aptechka/core/ui/app_toast.dart';
+import 'package:aptechka/core/ui/date_time_sheets.dart';
 import 'package:aptechka/core/ui/form_section.dart';
 import 'package:aptechka/core/ui/nav_bars.dart';
 import 'package:aptechka/core/ui/status_banner.dart';
@@ -486,14 +487,13 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
 
   Future<void> _pickOpenedAt() async {
     final now = DateTime.now();
-    final date = await showDatePicker(
-      context: context,
-      initialDate: _openedAt ?? now,
-      firstDate: DateTime(now.year - 5),
-      lastDate: now,
-      helpText: 'Дата вскрытия',
-      cancelText: 'Отмена',
-      confirmText: 'Выбрать',
+    final date = await showDateSheet(
+      context,
+      title: 'Дата вскрытия',
+      subtitle: 'Не помните точно — укажите примерно',
+      initial: _openedAt ?? now,
+      first: DateTime(now.year - 5),
+      last: now,
     );
     if (date != null && mounted) setState(() => _openedAt = date);
   }

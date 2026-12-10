@@ -44,7 +44,11 @@ PackageStatusLine packageStatusLine(
 }) {
   final today = DateTime(now.year, now.month, now.day);
   if (package.quantity <= 0) {
-    return const PackageStatusLine('filter-out', 'Закончилось', PackageTone.muted);
+    return const PackageStatusLine(
+      'filter-out',
+      'Закончилось',
+      PackageTone.muted,
+    );
   }
   final status = package.statusAt(now, warningDays: warningDays);
   final expiry = package.effectiveExpiryDate;
@@ -113,6 +117,9 @@ const _units = <String, (String, String, String)>{
   'упаков': ('упаковка', 'упаковки', 'упаковок'),
   'пластыр': ('пластырь', 'пластыря', 'пластырей'),
   'драже': ('драже', 'драже', 'драже'),
+  'капл': ('капля', 'капли', 'капель'),
+  'капель': ('капля', 'капли', 'капель'),
+  'доз': ('доза', 'дозы', 'доз'),
 };
 
 /// «4 таблетки», «1 флакон», «10 мл»; «Больше половины» for packages
@@ -135,6 +142,11 @@ String quantityLabel(int quantity, String unit) {
   }
   return trimmed.isEmpty ? '$quantity' : '$quantity $trimmed';
 }
+
+/// «пакетиков» → «пакетик», «таблеток» → «таблетка»; an unknown unit
+/// («мл», «шт.») stays as it is.
+String unitSingular(String unit) =>
+    unit.trim().isEmpty ? '' : quantityLabel(1, unit).substring(2);
 
 /// Form icon from the Figma «icons / Types of medications» set.
 String formIcon(String form, {String unit = ''}) {

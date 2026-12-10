@@ -5,6 +5,7 @@ import 'package:aptechka/core/ui/app_chip.dart';
 import 'package:aptechka/core/ui/app_select.dart';
 import 'package:aptechka/core/ui/app_sheet.dart';
 import 'package:aptechka/core/ui/app_toast.dart';
+import 'package:aptechka/core/ui/date_time_sheets.dart';
 import 'package:aptechka/core/ui/radio_card.dart';
 import 'package:aptechka/core/ui/status_banner.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
@@ -183,9 +184,10 @@ Future<IntakeOutcome?> showDeferSheet(
             label: 'Напомнить в',
             value: _time(until),
             onTap: () async {
-              final time = await showTimePicker(
-                context: sheetContext,
-                initialTime: TimeOfDay.fromDateTime(until),
+              final time = await showTimeSheet(
+                sheetContext,
+                title: 'Напомнить в',
+                initial: TimeOfDay.fromDateTime(until),
               );
               if (time != null) {
                 setState(() {
@@ -385,9 +387,10 @@ Future<DateTime?> _pickTime(
   DateTime day,
   DateTime current,
 ) async {
-  final time = await showTimePicker(
-    context: context,
-    initialTime: TimeOfDay.fromDateTime(current),
+  final time = await showTimeSheet(
+    context,
+    title: 'Время приёма',
+    initial: TimeOfDay.fromDateTime(current),
   );
   if (time == null) return null;
   return DateTime(day.year, day.month, day.day, time.hour, time.minute);

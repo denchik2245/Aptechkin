@@ -403,12 +403,8 @@ String timeAgo(DateTime date, DateTime today) {
 /// takes it from the remainder. Drops cannot be subtracted from a bottle.
 bool intakeDeductsStock(MedicationReminder reminder, Medicine package) {
   if (reminder.courseId == null) return false;
-  final a = reminder.unit.toLowerCase();
-  final b = package.unit.toLowerCase();
-  return a == b ||
-      (a.startsWith('таблет') && b.startsWith('таблет')) ||
-      (a.startsWith('капсул') && b.startsWith('капсул')) ||
-      (a.startsWith('флакон') && b.startsWith('флакон'));
+  return unitSingular(reminder.unit.toLowerCase()) ==
+      unitSingular(package.unit.toLowerCase());
 }
 
 /// The package in a running treatment course: the «Лечение» row of the

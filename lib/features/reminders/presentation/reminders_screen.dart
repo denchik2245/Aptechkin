@@ -2,9 +2,11 @@ import 'dart:math' as math;
 
 import 'package:aptechka/app/routes.dart';
 import 'package:aptechka/core/design/design.dart';
+import 'package:aptechka/core/ui/action_group.dart';
 import 'package:aptechka/core/ui/app_button.dart';
 import 'package:aptechka/core/ui/app_segmented.dart';
 import 'package:aptechka/core/ui/app_sheet.dart';
+import 'package:aptechka/core/ui/date_time_sheets.dart';
 import 'package:aptechka/core/ui/radio_card.dart';
 import 'package:aptechka/core/ui/state_card.dart';
 import 'package:aptechka/core/ui/status_banner.dart';
@@ -132,18 +134,25 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                     else
                       ..._today(state),
                     if (state.treatmentShoppingIds.isNotEmpty)
-                      TextButton(
-                        onPressed: () =>
-                            showTreatmentShopping(context, ref, const []),
-                        child: Text(
-                          'Список покупок · ${state.treatmentShoppingIds.length}',
+                      Padding(
+                        padding: const EdgeInsets.only(top: 16),
+                        child: ActionGroup(
+                          radius: AppRadius.md,
+                          children: [
+                            ActionRow(
+                              title:
+                                  'Список покупок · ${state.treatmentShoppingIds.length}',
+                              onTap: () =>
+                                  showTreatmentShopping(context, ref, const []),
+                            ),
+                          ],
                         ),
                       ),
                     if (!state.settings.expiryAlerts &&
                         !state.settings.stockAlerts)
                       const Padding(
                         padding: EdgeInsets.only(top: 24),
-                        child: Text('Предупреждения выключены'),
+                        child: TreatmentNote('Предупреждения выключены'),
                       ),
                   ],
                 ),
@@ -345,10 +354,11 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
       ),
       const SizedBox(height: 16),
       if (!state.settings.intakeSchedule) ...[
-        TreatmentBanner(
-          'Расписание на паузе',
-          'История приёма сохранена',
-          action: 'Настроить расписание',
+        StatusBanner(
+          tone: StatusBannerTone.info,
+          title: 'Расписание на паузе',
+          text: 'История приёма сохранена',
+          actionLabel: 'Настроить расписание',
           onAction: () => context.push(AppRoutes.settingsNotifications),
         ),
         const SizedBox(height: 16),
@@ -376,11 +386,12 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                 alignment: Alignment.centerLeft,
                 child: InkWell(
                   onTap: () async {
-                    final chosen = await showDatePicker(
-                      context: context,
-                      initialDate: date,
-                      firstDate: DateTime(2020),
-                      lastDate: DateTime(now.year + 10),
+                    final chosen = await showDateSheet(
+                      context,
+                      title: 'Выбор дня',
+                      initial: date,
+                      first: DateTime(2020),
+                      last: DateTime(now.year + 10, 12, 31),
                     );
                     if (chosen != null && mounted) {
                       setState(() => date = treatmentDay(chosen));

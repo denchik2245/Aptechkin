@@ -1,10 +1,20 @@
-import 'package:aptechka/app/routes.dart';
-
 import 'dart:convert';
 
-import 'package:aptechka/core/widgets/design_icon.dart';
+import 'package:aptechka/app/routes.dart';
+import 'package:aptechka/core/design/design.dart';
+import 'package:aptechka/core/ui/action_group.dart';
+import 'package:aptechka/core/ui/app_alert.dart';
+import 'package:aptechka/core/ui/app_button.dart';
+import 'package:aptechka/core/ui/app_chip.dart';
+import 'package:aptechka/core/ui/app_select.dart';
+import 'package:aptechka/core/ui/status_banner.dart';
+import 'package:aptechka/core/ui/switch_row.dart';
+import 'package:aptechka/core/utils/drug_text.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
 import 'package:aptechka/features/inventory/domain/app_state.dart';
+import 'package:aptechka/features/inventory/domain/package_status.dart';
+import 'package:aptechka/features/inventory/presentation/widgets/package_photo_viewer.dart';
+import 'package:aptechka/features/reminders/domain/course_form.dart';
 import 'package:aptechka/features/reminders/domain/medication_reminder.dart';
 import 'package:aptechka/features/reminders/domain/treatment_course.dart';
 import 'package:aptechka/features/reminders/domain/treatment_schedule.dart';
@@ -13,13 +23,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import 'treatment_widgets.dart';
-import 'widgets/today_widgets.dart';
+import 'course_editor_screen.dart' show showRepeatSheet;
 import 'intake_actions.dart';
 import 'treatment_shopping.dart';
+import 'treatment_widgets.dart';
+import 'widgets/today_widgets.dart';
 
 String courseDates(TreatmentCourse c) =>
-    '${treatmentDate(c.startsAt)}${c.endsAt == null ? ' · постоянно' : ' — ${treatmentDate(c.endsAt!)}'}';
+    '${shortDate(c.startsAt)}${c.endsAt == null ? ' · постоянно' : ' — ${shortDate(c.endsAt!)}'}';
 String coursePerson(TreatmentCourse c) => c.person == 'Я'
     ? 'Для меня'
     : c.person == 'Мама'
@@ -41,11 +52,7 @@ String? stockWarning(AppState state, TreatmentCourse c) {
     final m = state.medicines.where((m) => m.id == id).firstOrNull;
     if (m == null) continue;
     final group = rs.where((r) => r.medicineId == id).toList();
-    if (!group.first.unit.startsWith(
-      m.unit.substring(0, m.unit.length < 3 ? m.unit.length : 3),
-    )) {
-      continue;
-    }
+    if (!stockCountsDoses(group, m)) continue;
     final from = treatmentDay(DateTime.now()).isBefore(c.startsAt)
         ? c.startsAt
         : treatmentDay(DateTime.now());
@@ -56,7 +63,9 @@ String? stockWarning(AppState state, TreatmentCourse c) {
       from,
     );
     if (required > m.quantity) {
-      return '${m.name}: в аптечке ${m.quantity} ${m.unit}, на оставшийся курс нужно $required';
+      return '${readableDrugName(m.name)}: '
+          '${c.endsAt == null ? 'на 7 дней' : 'до конца курса'} нужно '
+          '$required, в аптечке — ${amountLabel(m)}';
     }
   }
   return null;
@@ -72,7 +81,7 @@ class CourseDetailScreen extends ConsumerWidget {
     if (c == null || state == null) {
       return TreatmentPage(
         title: 'Курс',
-        children: const [Text('Курс не найден')],
+        children: const [TreatmentNote('Курс не найден')],
       );
     }
     final done = c.isCompletedAt(DateTime.now());
@@ -100,281 +109,214 @@ class CourseDetailScreen extends ConsumerWidget {
       }
     }
     final controller = ref.read(appControllerProvider.notifier);
+    final palette = context.palette;
+    final recent = c.recentDays(now);
     return TreatmentPage(
       title: c.name,
       bottomBar: const AppNavigationBar(selectedIndex: 1),
       children: [
         if (done) ...[
-          TreatmentBanner(
-            'Курс завершён${c.completedAt == null ? '' : ' ${treatmentDate(c.completedAt!)}'}',
-            'Принято $taken из ${taken + skipped} приёмов. Если симптомы остались, обратитесь к врачу',
-            success: true,
+          StatusBanner(
+            tone: StatusBannerTone.ok,
+            title:
+                'Курс завершён${c.completedAt == null ? '' : ' ${shortDate(c.completedAt!)}'}',
+            text:
+                'Принято $taken из ${taken + skipped}. Если симптомы остались, '
+                'обратитесь к врачу',
           ),
           const SizedBox(height: 16),
         ],
         TreatmentCard(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    _tag(context, coursePerson(c)),
-                    _tag(context, courseDates(c)),
-                  ],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                done
+                    ? 'Завершён'
+                    : c.status == CourseStatus.paused
+                    ? 'На паузе'
+                    : c.durationDays == null
+                    ? 'Постоянный курс'
+                    : now.isBefore(c.startsAt)
+                    ? 'Начнётся ${shortDate(c.startsAt)}'
+                    : 'День ${c.dayNumber(now)} из ${c.durationDays}',
+                style: AppTypography.bodyMedium.copyWith(
+                  color: palette.textPrimary,
                 ),
+              ),
+              const SizedBox(height: 4),
+              TreatmentNote('${coursePerson(c)} · ${courseDates(c)}'),
+              if (c.durationDays != null) ...[
                 const SizedBox(height: 12),
                 LinearProgressIndicator(
-                  value: c.durationDays == null
-                      ? 0
-                      : c.dayNumber(now) / c.durationDays!,
+                  value: c.dayNumber(now) / c.durationDays!,
                   minHeight: 6,
                   borderRadius: BorderRadius.circular(4),
-                  backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  done
-                      ? 'Завершён'
-                      : c.status == CourseStatus.paused
-                      ? 'На паузе'
-                      : c.durationDays == null
-                      ? 'Постоянный курс'
-                      : 'День ${c.dayNumber(now)} из ${c.durationDays}',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  spacing: 8,
-                  children: [
-                    for (final (n, label, color) in [
-                      (taken, 'принято', Colors.green),
-                      (skipped, 'пропущено', Colors.red),
-                      (
-                        ahead,
-                        'впереди',
-                        Theme.of(context).colorScheme.onSurface,
-                      ),
-                    ])
-                      Expanded(
-                        child: Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: Theme.of(context).scaffoldBackgroundColor,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '$n',
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w700,
-                                  color: color,
-                                ),
-                              ),
-                              Text(
-                                label,
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                  ],
+                  color: palette.brandPrimary,
+                  backgroundColor: palette.background,
                 ),
               ],
-            ),
-          ),
-        ),
-        if (!done && warning != null) ...[
-          const SizedBox(height: 16),
-          TreatmentBanner(
-            'Не хватит до конца курса',
-            warning,
-            action: 'В список покупок',
-            onAction: () => showTreatmentShopping(
-              context,
-              ref,
-              rs.map((r) => r.medicineId),
-            ),
-          ),
-        ],
-        const TreatmentSection('Препараты'),
-        for (final mid in rs.map((r) => r.medicineId).toSet()) ...[
-          CourseDrugCard(
-            state: state,
-            reminders: rs.where((r) => r.medicineId == mid).toList(),
-          ),
-          const SizedBox(height: 16),
-        ],
-        const TreatmentSection('Назначение врача'),
-        if (c.prescription != null)
-          TreatmentCard(
-            child: ListTile(
-              leading: const DesignIcon('treatment-photo-24', size: 25.2),
-              title: const Text('Назначение врача'),
-              subtitle: const Text('Фото'),
-              trailing: TextButton(
-                onPressed: () => showPrescription(context, c.prescription!),
-                child: const Text('Открыть'),
-              ),
-            ),
-          )
-        else
-          const Text('Назначение не прикреплено'),
-        if (c.recentDays(now).isNotEmpty) ...[
-          TreatmentSection(
-            'Последние дни',
-            trailing: TextButton(
-              onPressed: () => context.push(AppRoutes.courseHistory(id)),
-              child: const Text('Вся история'),
-            ),
-          ),
-          TreatmentCard(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
+              const SizedBox(height: 12),
+              Row(
+                spacing: 8,
                 children: [
-                  for (final day in c.recentDays(now))
-                    Builder(
-                      builder: (context) {
-                        final i = DateTime(
-                          now.year,
-                          now.month,
-                          now.day,
-                        ).difference(day).inDays;
-                        final slots = TreatmentSchedule.forDay(
-                          state,
-                          day,
-                          courseId: id,
-                          history: true,
-                        );
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: InkWell(
-                            onTap: () =>
-                                context.push(AppRoutes.courseHistory(id)),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    '${i == 0
-                                        ? 'Сегодня, '
-                                        : i == 1
-                                        ? 'Вчера, '
-                                        : ''}${treatmentDate(day)}',
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodySmall,
-                                  ),
-                                ),
-                                ...slots
-                                    .take(7)
-                                    .map(
-                                      (s) => Padding(
-                                        padding: const EdgeInsets.only(
-                                          right: 4,
-                                        ),
-                                        child: Container(
-                                          width: 8,
-                                          height: 8,
-                                          decoration: BoxDecoration(
-                                            shape: BoxShape.circle,
-                                            color:
-                                                s.record?.status ==
-                                                    IntakeStatus.taken
-                                                ? Colors.green
-                                                : s.record?.status ==
-                                                      IntakeStatus.skipped
-                                                ? Colors.red
-                                                : Theme.of(context)
-                                                      .scaffoldBackgroundColor,
-                                            border: Border.all(
-                                              color: Theme.of(context)
-                                                  .colorScheme
-                                                  .outlineVariant,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                Text(
-                                  '${slots.where((s) => s.marked).length} из ${slots.length}',
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                              ],
+                  for (final (n, label, color) in [
+                    (taken, 'принято', palette.success),
+                    (skipped, 'пропущено', palette.fail),
+                    if (c.endsAt != null)
+                      (ahead, 'впереди', palette.textPrimary),
+                  ])
+                    Expanded(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          color: palette.background,
+                          borderRadius: BorderRadius.circular(AppRadius.sm),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '$n',
+                              style: AppTypography.bodyLarge.copyWith(
+                                color: n == 0 ? palette.textPrimary : color,
+                              ),
                             ),
-                          ),
-                        );
-                      },
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                label,
+                                style: AppTypography.caption.copyWith(
+                                  color: palette.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                 ],
               ),
-            ),
+            ],
           ),
-        ],
-        if (!done) ...[
-          const TreatmentSection('Напоминания'),
-          TextButton(
-            onPressed: () => context.push(AppRoutes.notificationPreview(id)),
-            child: const Text('Предпросмотр напоминания'),
-          ),
-          TreatmentSwitch(
-            'Напоминать о приёме',
-            c.notifications,
-            onChanged: (v) => treatmentAction(
-              context,
-              () => controller.updateCourse(c.copyWith(notifications: v)),
-            ),
-          ),
-          TreatmentSelect(
-            'Повтор',
-            'Через ${c.repeatMinutes} минут',
-            onTap: () async {
-              final v = await treatmentChoice(context, 'Повтор', [
-                'Без повтора',
-                'Через 5 минут',
-                'Через 10 минут',
-                'Через 15 минут',
-                'Через 30 минут',
-              ], 'Через ${c.repeatMinutes} минут');
-              if (v != null && context.mounted) {
-                await treatmentAction(
+        ),
+        TreatmentSection(
+          'Препараты',
+          children: [
+            for (final mid in rs.map((r) => r.medicineId).toSet())
+              CourseDrugCard(
+                state: state,
+                reminders: rs.where((r) => r.medicineId == mid).toList(),
+              ),
+            if (!done && warning != null)
+              StatusBanner(
+                tone: StatusBannerTone.warning,
+                title: 'Не хватит на курс',
+                text: warning,
+                actionLabel: 'Добавить в покупки',
+                onAction: () => showTreatmentShopping(
                   context,
-                  () => controller.updateCourse(
-                    c.copyWith(
-                      repeatMinutes:
-                          int.tryParse(v.replaceAll(RegExp(r'[^0-9]'), '')) ??
-                          0,
-                    ),
+                  ref,
+                  rs.map((r) => r.medicineId),
+                ),
+              ),
+          ],
+        ),
+        if (c.prescription case final prescription?)
+          TreatmentSection(
+            'Назначение',
+            children: [
+              ActionGroup(
+                radius: AppRadius.md,
+                children: [
+                  ActionRow(
+                    title: 'Фото назначения',
+                    onTap: () => showPrescription(context, prescription),
                   ),
-                );
-              }
-            },
+                ],
+              ),
+            ],
           ),
-          TreatmentSwitch(
-            'Сообщать близким о пропуске',
-            c.notifyFamily,
-            onChanged: (v) => treatmentAction(
-              context,
-              () => controller.updateCourse(c.copyWith(notifyFamily: v)),
+        if (recent.isNotEmpty)
+          TreatmentSection(
+            'Последние дни',
+            trailing: AppLinkButton(
+              label: 'Вся история',
+              small: true,
+              onPressed: () => context.push(AppRoutes.courseHistory(id)),
             ),
+            children: [
+              ActionGroup(
+                radius: AppRadius.md,
+                children: [
+                  for (final day in recent)
+                    _DayRow(
+                      day: day,
+                      daysAgo: treatmentDaysBetween(day, now),
+                      slots: TreatmentSchedule.forDay(
+                        state,
+                        day,
+                        courseId: id,
+                        history: true,
+                      ),
+                      onTap: () => context.push(AppRoutes.courseHistory(id)),
+                    ),
+                ],
+              ),
+            ],
           ),
-          const SizedBox(height: 16),
-          TreatmentButton(
-            'Изменить курс',
-            secondary: true,
+        if (!done) ...[
+          TreatmentSection(
+            'Напоминания',
+            children: [
+              SwitchRow(
+                title: 'Напоминать о приёме',
+                value: c.notifications,
+                onChanged: (v) => treatmentAction(
+                  context,
+                  () => controller.updateCourse(c.copyWith(notifications: v)),
+                ),
+              ),
+              if (c.notifications)
+                AppSelect(
+                  small: true,
+                  label: 'Повтор',
+                  value: repeatLabel(c.repeatMinutes),
+                  onTap: () async {
+                    final v = await showRepeatSheet(context, c.repeatMinutes);
+                    if (v == null || !context.mounted) return;
+                    await treatmentAction(
+                      context,
+                      () =>
+                          controller.updateCourse(c.copyWith(repeatMinutes: v)),
+                    );
+                  },
+                ),
+              ActionGroup(
+                radius: AppRadius.md,
+                children: [
+                  ActionRow(
+                    title: 'Как выглядит напоминание',
+                    onTap: () =>
+                        context.push(AppRoutes.notificationPreview(id)),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          AppButton.secondary(
+            label: 'Изменить курс',
             onPressed: () => context.push(AppRoutes.treatmentEdit(id)),
           ),
           const SizedBox(height: 8),
-          TreatmentButton(
-            c.status == CourseStatus.paused ? 'Продолжить' : 'Приостановить',
-            secondary: true,
+          AppButton.secondary(
+            label: c.status == CourseStatus.paused
+                ? 'Продолжить'
+                : 'Приостановить',
             onPressed: () => treatmentAction(
               context,
               () => controller.updateCourse(
@@ -386,151 +328,190 @@ class CourseDetailScreen extends ConsumerWidget {
               ),
             ),
           ),
-          TreatmentButton(
-            'Завершить курс',
-            danger: true,
+          const SizedBox(height: 8),
+          AppTextButton(
+            label: 'Завершить курс',
+            color: palette.fail,
             onPressed: () async {
-              if (await treatmentConfirm(
-                    context,
-                    'Завершить курс?',
-                    'Приёмы и история сохранятся.',
-                    'Завершить',
-                  ) &&
-                  context.mounted) {
-                await treatmentAction(
-                  context,
-                  () => controller.updateCourse(
-                    c.copyWith(
-                      status: CourseStatus.completed,
-                      completedAt: DateTime.now(),
-                    ),
+              final confirmed = await showAppAlert(
+                context: context,
+                title: 'Завершить курс?',
+                message: 'Напоминания остановятся. История приёмов сохранится',
+                confirmLabel: 'Завершить',
+              );
+              if (!confirmed || !context.mounted) return;
+              await treatmentAction(
+                context,
+                () => controller.updateCourse(
+                  c.copyWith(
+                    status: CourseStatus.completed,
+                    completedAt: DateTime.now(),
                   ),
-                );
-              }
+                ),
+              );
             },
           ),
         ] else ...[
           const SizedBox(height: 24),
-          TreatmentButton(
-            'Повторить курс',
-            secondary: true,
+          AppButton.secondary(
+            label: 'Повторить курс',
             onPressed: () => context.push(AppRoutes.treatmentRepeat(id)),
           ),
           const SizedBox(height: 8),
-          TreatmentButton(
-            'Удалить курс',
-            danger: true,
+          AppTextButton(
+            label: 'Удалить курс',
+            color: palette.fail,
             onPressed: () async {
-              if (await treatmentConfirm(
-                    context,
-                    'Удалить курс?',
-                    'Курс и его история приёмов будут удалены.',
-                    'Удалить',
-                  ) &&
-                  context.mounted) {
-                await treatmentAction(
-                  context,
-                  () => controller.deleteCourse(id),
-                );
-                if (context.mounted) context.go(AppRoutes.reminders);
-              }
+              final confirmed = await showAppAlert(
+                context: context,
+                title: 'Удалить курс?',
+                message: 'Курс и его история приёмов удалятся',
+                confirmLabel: 'Удалить',
+              );
+              if (!confirmed || !context.mounted) return;
+              await treatmentAction(context, () => controller.deleteCourse(id));
+              if (context.mounted) context.go(AppRoutes.reminders);
             },
           ),
         ],
       ],
     );
   }
-
-  Widget _tag(BuildContext c, String t) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-    decoration: BoxDecoration(
-      color: Theme.of(c).scaffoldBackgroundColor,
-      borderRadius: BorderRadius.circular(100),
-    ),
-    child: Text(t, style: const TextStyle(fontSize: 12)),
-  );
 }
 
-class CourseDrugCard extends StatelessWidget {
-  const CourseDrugCard({
-    required this.state,
-    required this.reminders,
-    this.onEdit,
-    super.key,
+/// A day of «Последние дни»: a dot per intake and «2 из 3».
+class _DayRow extends StatelessWidget {
+  const _DayRow({
+    required this.day,
+    required this.daysAgo,
+    required this.slots,
+    required this.onTap,
   });
-  final AppState state;
-  final List<MedicationReminder> reminders;
-  final VoidCallback? onEdit;
+  final DateTime day;
+  final int daysAgo;
+  final List<TreatmentIntake> slots;
+  final VoidCallback onTap;
+
   @override
   Widget build(BuildContext context) {
-    final r = reminders.first;
-    final m = state.medicines.where((m) => m.id == r.medicineId).firstOrNull;
-    if (m == null) return const SizedBox.shrink();
-    return TreatmentCard(
+    final palette = context.palette;
+    final prefix = switch (daysAgo) {
+      0 => 'Сегодня, ',
+      1 => 'Вчера, ',
+      _ => '',
+    };
+    return InkWell(
+      onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(
           children: [
-            Row(
-              children: [
-                TreatmentDrugIcon(m),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        medicineTitle(m),
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      Text(
-                        '${r.dose} · ${frequencyLabel(r)}${r.condition.isEmpty ? '' : ' · ${r.condition}'}',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
+            Expanded(
+              child: Text(
+                '$prefix${shortDate(day)}',
+                style: AppTypography.bodySmall.copyWith(
+                  color: palette.textPrimary,
                 ),
-                if (onEdit != null)
-                  TextButton(onPressed: onEdit, child: const Text('Изменить')),
-              ],
+              ),
             ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: reminders
-                  .map(
-                    (r) => Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).scaffoldBackgroundColor,
-                        borderRadius: BorderRadius.circular(100),
-                      ),
-                      child: Text(
-                        r.timeLabel,
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                    ),
-                  )
-                  .toList(),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'В аптечке ${m.quantity} ${m.unit}',
-              style: Theme.of(context).textTheme.bodySmall,
+            for (final slot in slots.take(7))
+              Container(
+                width: 8,
+                height: 8,
+                margin: const EdgeInsets.only(right: 4),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: switch (slot.record?.status) {
+                    IntakeStatus.taken => palette.success,
+                    IntakeStatus.skipped => palette.fail,
+                    _ => palette.divider,
+                  },
+                ),
+              ),
+            const SizedBox(width: 4),
+            TreatmentNote(
+              '${slots.where((s) => s.marked).length} из ${slots.length}',
             ),
           ],
         ),
       ),
     );
   }
+}
+
+/// A drug of the course (1864:29268): the name, the schedule, the stock and,
+/// in the form, «Изменить схему» and «Убрать».
+class CourseDrugCard extends StatelessWidget {
+  const CourseDrugCard({
+    required this.state,
+    required this.reminders,
+    this.onEdit,
+    this.onRemove,
+    super.key,
+  });
+  final AppState state;
+  final List<MedicationReminder> reminders;
+  final VoidCallback? onEdit;
+  final VoidCallback? onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final id = reminders.first.medicineId;
+    final m = state.medicines.where((m) => m.id == id).firstOrNull;
+    if (m == null) return const SizedBox.shrink();
+    return Container(
+      padding: EdgeInsets.fromLTRB(16, 16, 16, onEdit == null ? 16 : 4),
+      decoration: BoxDecoration(
+        color: palette.surfaceCard,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            medicineTitle(m),
+            style: AppTypography.bodyMedium.copyWith(
+              color: palette.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 4),
+          TreatmentNote(
+            '${regimenLines(reminders)}\n'
+            'В аптечке: ${amountLabel(m).toLowerCase()}',
+          ),
+          if (onEdit != null)
+            Wrap(
+              spacing: 24,
+              children: [
+                AppLinkButton(
+                  label: 'Изменить схему',
+                  small: true,
+                  onPressed: onEdit,
+                ),
+                AppLinkButton(
+                  label: 'Убрать',
+                  small: true,
+                  onPressed: onRemove,
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// «1 таблетка · каждый день» and «08:00, 13:00 · после еды».
+String regimenLines(List<MedicationReminder> reminders) {
+  final r = reminders.first;
+  return [
+    '${r.dose} · ${frequencyLabel(r)}',
+    [
+      reminders.map((r) => r.timeLabel).join(', '),
+      if (r.condition.isNotEmpty) r.condition,
+    ].join(' · '),
+  ].join('\n');
 }
 
 String frequencyLabel(MedicationReminder r) => switch (r.frequency) {
@@ -541,33 +522,18 @@ String frequencyLabel(MedicationReminder r) => switch (r.frequency) {
         .map((d) => const ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'][d - 1])
         .join(', '),
   IntakeFrequency.cycles =>
-    '${r.cycleDays} дней приём, ${r.breakDays} дней перерыв',
+    '${daysLabel(r.cycleDays)} приём, ${daysLabel(r.breakDays)} перерыв',
 };
-Future<void> showPrescription(BuildContext context, String uri) => showDialog(
-  context: context,
-  builder: (c) => Dialog(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Align(
-          alignment: Alignment.centerRight,
-          child: IconButton(
-            onPressed: () => Navigator.pop(c),
-            icon: const Icon(Icons.close),
-          ),
-        ),
-        Flexible(
-          child: InteractiveViewer(
-            child: Image.memory(
-              base64Decode(uri.split(',').last),
-              errorBuilder: (_, e, s) => const Text('Не удалось открыть фото'),
-            ),
-          ),
-        ),
-      ],
-    ),
-  ),
-);
+
+/// «Назначение / Фото» (1880:30176): the same viewer as a package photo.
+Future<void> showPrescription(BuildContext context, String uri) =>
+    showPackagePhoto(
+      context,
+      image: MemoryImage(base64Decode(uri.split(',').last)),
+      name: 'Назначение врача',
+      caption: 'Видите только вы',
+      semanticLabel: 'Фото назначения врача',
+    );
 
 class CourseHistoryScreen extends ConsumerStatefulWidget {
   const CourseHistoryScreen({required this.id, super.key});
@@ -586,7 +552,7 @@ class _CourseHistoryState extends ConsumerState<CourseHistoryScreen> {
     if (state == null || c == null) {
       return const TreatmentPage(
         title: 'История приёмов',
-        children: [Text('Курс не найден')],
+        children: [TreatmentNote('Курс не найден')],
       );
     }
     final rs = state.reminders.where((r) => r.courseId == c.id).toList();
@@ -602,14 +568,23 @@ class _CourseHistoryState extends ConsumerState<CourseHistoryScreen> {
       title: 'История приёмов',
       bottomBar: const AppNavigationBar(selectedIndex: 1),
       children: [
-        TreatmentChips(
-          values: ['Все', 'Пропущенные', ...names],
-          selected: {filter},
-          onSelected: (v) => setState(() => filter = v),
-          horizontal: true,
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          clipBehavior: Clip.none,
+          child: Row(
+            spacing: 8,
+            children: [
+              for (final value in {'Все', 'Пропущенные', ...names})
+                AppChip(
+                  label: readableDrugName(value),
+                  selected: value == filter,
+                  onTap: () => setState(() => filter = value),
+                ),
+            ],
+          ),
         ),
         const SizedBox(height: 16),
-        const Text('Нажмите на приём, чтобы изменить отметку'),
+        const TreatmentNote('Нажмите на приём, чтобы изменить отметку'),
         for (var i = 0; i < length && i < days; i++)
           Builder(
             builder: (context) {
@@ -633,16 +608,16 @@ class _CourseHistoryState extends ConsumerState<CourseHistoryScreen> {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  TreatmentSection(treatmentDate(date)),
-                  ...slots.map(
-                    (s) => Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: IntakeRow(
-                        intake: s,
-                        history: true,
-                        onTap: () => showIntakeAction(context, ref, s),
-                      ),
-                    ),
+                  TreatmentSection(
+                    shortDate(date),
+                    children: [
+                      for (final s in slots)
+                        IntakeRow(
+                          intake: s,
+                          history: true,
+                          onTap: () => showIntakeAction(context, ref, s),
+                        ),
+                    ],
                   ),
                 ],
               );
@@ -651,12 +626,15 @@ class _CourseHistoryState extends ConsumerState<CourseHistoryScreen> {
         if (length <= 0)
           const Padding(
             padding: EdgeInsets.only(top: 24),
-            child: Text('Приёмы ещё не начались'),
+            child: TreatmentNote('Приёмы ещё не начались'),
           ),
         if (length > days)
-          TextButton(
-            onPressed: () => setState(() => days += 30),
-            child: const Text('Показать ещё'),
+          Padding(
+            padding: const EdgeInsets.only(top: 16),
+            child: AppButton.secondary(
+              label: 'Показать ещё',
+              onPressed: () => setState(() => days += 30),
+            ),
           ),
       ],
     );

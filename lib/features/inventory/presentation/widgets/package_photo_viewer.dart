@@ -14,6 +14,7 @@ Future<void> showPackagePhoto(
   required ImageProvider image,
   required String name,
   required String caption,
+  String? semanticLabel,
   Future<bool> Function(BuildContext context)? onReplace,
   Future<bool> Function(BuildContext context)? onDelete,
 }) => Navigator.of(context, rootNavigator: true).push(
@@ -24,6 +25,7 @@ Future<void> showPackagePhoto(
       image: image,
       name: name,
       caption: caption,
+      semanticLabel: semanticLabel,
       onReplace: onReplace,
       onDelete: onDelete,
     ),
@@ -37,6 +39,7 @@ class _PhotoViewer extends StatelessWidget {
     required this.image,
     required this.name,
     required this.caption,
+    this.semanticLabel,
     this.onReplace,
     this.onDelete,
   });
@@ -44,6 +47,9 @@ class _PhotoViewer extends StatelessWidget {
   final ImageProvider image;
   final String name;
   final String caption;
+
+  /// «Фото упаковки …» when null.
+  final String? semanticLabel;
   final Future<bool> Function(BuildContext context)? onReplace;
   final Future<bool> Function(BuildContext context)? onDelete;
 
@@ -140,7 +146,9 @@ class _PhotoViewer extends StatelessWidget {
                     image: image,
                     width: double.infinity,
                     fit: BoxFit.fitWidth,
-                    semanticLabel: 'Фото упаковки ${readableDrugName(name)}',
+                    semanticLabel:
+                        semanticLabel ??
+                        'Фото упаковки ${readableDrugName(name)}',
                     errorBuilder: (_, _, _) => const Center(
                       child: DesignIcon('form-bandage-24', size: 24),
                     ),

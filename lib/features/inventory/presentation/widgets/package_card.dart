@@ -241,12 +241,12 @@ class PackagePhoto extends ConsumerWidget {
     this.expandable = false,
     this.canEdit = false,
     this.shared = false,
+    this.placeholderIcon = 'form-bandage-24',
     super.key,
   }) : gtin = package.catalogEntryId?.startsWith('mdlp:') == true
            ? package.catalogEntryId!.substring(5)
            : package.gtin,
-       name = package.name,
-       placeholderIcon = 'form-bandage-24';
+       name = package.name;
 
   /// Photo of a catalog entry before the package is saved.
   const PackagePhoto.gtin({

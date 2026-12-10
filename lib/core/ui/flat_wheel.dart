@@ -5,9 +5,17 @@ import 'package:flutter/material.dart';
 /// «Срок годности» (894:17670) month · year and «Дата вскрытия»
 /// (1717:25258) day · month.
 class WheelPair extends StatelessWidget {
-  const WheelPair({required this.left, required this.right, super.key});
+  const WheelPair({
+    required this.left,
+    required this.right,
+    this.separator,
+    super.key,
+  });
   final Widget left;
   final Widget right;
+
+  /// Between the wheels on the plate: «:» of a time.
+  final String? separator;
 
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -28,6 +36,17 @@ class WheelPair extends StatelessWidget {
             Expanded(child: right),
           ],
         ),
+        if (separator case final separator?)
+          ExcludeSemantics(
+            child: IgnorePointer(
+              child: Text(
+                separator,
+                style: AppTypography.bodyLarge.copyWith(
+                  color: context.palette.textPrimary,
+                ),
+              ),
+            ),
+          ),
       ],
     ),
   );

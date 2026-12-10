@@ -2,8 +2,10 @@ import 'package:aptechka/core/design/design.dart';
 import 'package:aptechka/core/ui/chevron_arrow.dart';
 import 'package:aptechka/features/inventory/data/drug_catalog_service.dart';
 import 'package:aptechka/features/inventory/domain/drug_catalog_variant.dart';
-import 'package:aptechka/features/inventory/domain/package_status.dart';
+import 'package:aptechka/features/inventory/domain/package_status.dart'
+    as domain;
 import 'package:aptechka/features/inventory/presentation/widgets/package_card.dart';
+import 'package:aptechka/features/medicines/domain/medicine.dart';
 import 'package:flutter/material.dart';
 
 /// Figma «catalog item», type «form» (889:15558): the catalog entry at the
@@ -67,7 +69,7 @@ class CatalogItemCard extends StatelessWidget {
     details: detailsOf(entry),
     gtin: showPhoto ? entry.gtin : null,
     photoName: entry.name,
-    formIcon: formIcon(entry.form, unit: entry.unit),
+    formIcon: domain.formIcon(entry.form, unit: entry.unit),
     semantics: actionSemantics,
     onTap: onChange,
   );
@@ -86,7 +88,21 @@ class CatalogListItem extends StatelessWidget {
     this.source,
     this.formIcon = 'form-bandage-24',
     super.key,
-  });
+  }) : package = null;
+
+  /// A package from a kit: its own photo, else the one of the catalog.
+  CatalogListItem.package({
+    required Medicine this.package,
+    required this.title,
+    required this.details,
+    required this.onTap,
+    super.key,
+  }) : gtin = null,
+       photoName = '',
+       source = null,
+       formIcon = domain.formIcon(package.form, unit: package.unit);
+
+  final Medicine? package;
 
   final String title;
   final String details;
@@ -108,6 +124,7 @@ class CatalogListItem extends StatelessWidget {
     title: title,
     details: details,
     note: source,
+    package: package,
     gtin: gtin,
     photoName: photoName,
     formIcon: formIcon,
@@ -128,6 +145,7 @@ class _CatalogRow extends StatelessWidget {
     required this.onTap,
     this.note,
     this.semantics,
+    this.package,
   });
 
   final String title;
@@ -137,6 +155,7 @@ class _CatalogRow extends StatelessWidget {
   final String photoName;
   final String formIcon;
   final String? semantics;
+  final Medicine? package;
   final VoidCallback? onTap;
 
   @override
@@ -155,13 +174,21 @@ class _CatalogRow extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(4, 4, 16, 4),
             child: Row(
               children: [
-                PackagePhoto.gtin(
-                  gtin: gtin,
-                  name: photoName,
-                  width: 56,
-                  height: 72,
-                  placeholderIcon: formIcon,
-                ),
+                if (package case final package?)
+                  PackagePhoto(
+                    package: package,
+                    width: 56,
+                    height: 72,
+                    placeholderIcon: formIcon,
+                  )
+                else
+                  PackagePhoto.gtin(
+                    gtin: gtin,
+                    name: photoName,
+                    width: 56,
+                    height: 72,
+                    placeholderIcon: formIcon,
+                  ),
                 const SizedBox(width: 16),
                 Expanded(
                   child: Column(

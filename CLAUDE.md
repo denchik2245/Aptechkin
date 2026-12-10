@@ -103,6 +103,8 @@ lib/
 | select | `AppSelect` |
 | segmented | `AppSegmented` |
 | Wheel (барабаны «Срок годности», «Дата вскрытия») | `FlatWheel`, `WheelPair` (`core/ui/flat_wheel.dart`) |
+| выбор времени и даты (вместо `showTimePicker` / `showDatePicker`) | `showTimeSheet`, `showDateSheet` (`core/ui/date_time_sheets.dart`) |
+| выбор из короткого списка, ввод текста или числа в шторке (вместо `AlertDialog`) | `showChoiceSheet`, `showTextSheet`, `showNumberSheet` (`core/ui/input_sheets.dart`) |
 | switch row | `SwitchRow` |
 | stock control (count / level / off) | `StockCounter`, `StockLevelBar`, `StockOffCard` |
 | how to use / заметка, specs | `InfoCard`, `SpecsCard` |
@@ -122,7 +124,7 @@ lib/
 | category row | `CategoryRow` (`features/inventory/presentation/widgets/category_row.dart`) |
 | toggle (переключатель) | внутри `SwitchRow` и `SettingsRow` |
 
-`features/reminders/presentation/treatment_widgets.dart` (`Treatment*`) — старый набор «Лечения» 4–8, дублирует `core/ui`. Новые экраны на нём не собираем, при переносе «Лечения» 4–8 удалить. Итог сверки компонентов — в [figma.md](docs/progress/figma.md), «Компоненты — сверка 2026-11-30».
+Системные окна Flutter (`showTimePicker`, `showDatePicker`, `AlertDialog`, `SnackBar`) не используем: только `showAppSheet` и шторки выше, `showAppAlert`, `showAppToast`. В `features/reminders/presentation/treatment_widgets.dart` остались только страница, секция, карточка и подпись экранов курса на токенах (2026-12-10). Итог сверки компонентов — в [figma.md](docs/progress/figma.md), «Компоненты — сверка 2026-11-30».
 
 Новый повторяющийся элемент из Figma сначала добавляем в `core/ui`, потом используем.
 

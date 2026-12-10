@@ -5,6 +5,7 @@ import 'package:aptechka/core/widgets/round_icon_button.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
 import 'package:aptechka/features/reminders/domain/medication_reminder.dart';
 import 'package:aptechka/features/reminders/domain/treatment_schedule.dart';
+import 'package:aptechka/features/reminders/domain/treatment_today.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -69,7 +70,7 @@ class NotificationPreviewScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 24),
                   Text(
-                    '${const ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'][now.weekday - 1]}, ${treatmentDate(now)}',
+                    '${const ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'][now.weekday - 1]}, ${shortDate(now)}',
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       color: Color(0xFF1C1A32),
@@ -91,20 +92,20 @@ class NotificationPreviewScreen extends ConsumerWidget {
                   const SizedBox(height: 72),
                   if (intake == null)
                     const TreatmentCard(
-                      child: Padding(
-                        padding: EdgeInsets.all(24),
-                        child: Text(
-                          'На сегодня нет активных приёмов этого курса',
-                        ),
+                      child: TreatmentNote(
+                        'На сегодня нет активных приёмов этого курса',
                       ),
                     )
                   else ...[
                     _NotificationCard(
                       title: intake.marked
                           ? 'Приём отмечен'
-                          : 'Пора принять ${intake.medicine.name}',
-                      message:
-                          '${intake.reminder.dose} ${intake.medicine.dosage}${intake.reminder.condition.isEmpty ? '' : ' · ${intake.reminder.condition}'}. ${intake.reminder.hint}',
+                          : 'Пора принять ${medicineTitle(intake.medicine)}',
+                      message: [
+                        intakeDetails(intake),
+                        if (intake.reminder.hint.isNotEmpty)
+                          intake.reminder.hint,
+                      ].join('. '),
                     ),
                     const SizedBox(height: 8),
                     Container(

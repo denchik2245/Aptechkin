@@ -1,3 +1,5 @@
+import 'package:aptechka/features/inventory/domain/package_status.dart';
+
 import 'treatment_course.dart';
 
 enum IntakeStatus { taken, skipped, deferred }
@@ -93,7 +95,11 @@ class MedicationReminder {
         medicineId: j['medicineId']! as String,
         hour: j['hour']! as int,
         minute: j['minute']! as int,
-        dose: j['dose']! as String,
+        dose: _readableDose(
+          j['dose']! as String,
+          j['amount'] as int? ?? 1,
+          j['unit'] as String? ?? '',
+        ),
         enabled: j['enabled']! as bool,
         courseId: j['courseId'] as String?,
         amount: j['amount'] as int? ?? 1,
@@ -111,6 +117,11 @@ class MedicationReminder {
         durationDays: j['durationDays'] as int?,
       );
 }
+
+/// Courses saved before 2026-12-10 could keep «1 пакетиков»: the unit of the
+/// package as it was. Any other wording stays.
+String _readableDose(String dose, int amount, String unit) =>
+    dose == '$amount $unit' ? quantityLabel(amount, unit) : dose;
 
 class IntakeRecord {
   const IntakeRecord({
