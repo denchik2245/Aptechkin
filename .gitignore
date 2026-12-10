@@ -60,3 +60,6 @@ server/.data/
 # Local scratch output (screenshots from tests, previews)
 /tmp/
 /outputs/
+
+# Presentations and other finished files: not for the public repository
+/exports/
