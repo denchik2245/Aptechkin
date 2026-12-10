@@ -114,7 +114,7 @@ CREATE TABLE IF NOT EXISTS push_items (
 );
 CREATE INDEX IF NOT EXISTS push_items_due ON push_items(sent_at, at);
 '''
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 CONSENT_RETENTION = 3 * 365 * 86400
 
 
@@ -132,6 +132,9 @@ def migrate(db):
         # 'reauth' (2) and 'consent' (4) purposes.
         db.execute('DROP TABLE IF EXISTS email_challenges')
     db.executescript(SCHEMA)
+    # Shared kits and photos (6): server/kits.py.
+    from server import kits
+    db.executescript(kits.SCHEMA)
     db.execute(f'PRAGMA user_version = {SCHEMA_VERSION}')
 
 
@@ -176,6 +179,8 @@ class AuthService:
         self.delivery = delivery
         self.yandex = yandex or YandexClient(config)
         self.now = now or (lambda: int(time.time()))
+        from server.kits import KitService
+        self.kits = KitService(self)
 
     def close(self):
         self.db.close()
@@ -471,6 +476,7 @@ class AuthService:
                             (self.now(), session['account_id']))
             if not self._is_admin(session['account_id']):
                 self.db.execute('DELETE FROM cloud_documents WHERE account_id=?', (session['account_id'],))
+                self.kits.forget(session['account_id'])
         return self.me(token)
 
     def _cloud_account(self, token):
@@ -562,3 +568,4 @@ class AuthService:
         self.db.execute('DELETE FROM sessions WHERE expires_at<=? OR last_seen_at<?', (now, now - 7 * 86400))
         self.db.execute('DELETE FROM rate_events WHERE occurred_at<?', (now - 900,))
         self.db.execute('DELETE FROM consents WHERE revoked_at IS NOT NULL AND revoked_at<?', (now - CONSENT_RETENTION,))
+        self.kits.cleanup()

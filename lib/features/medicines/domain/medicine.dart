@@ -36,6 +36,8 @@ class Medicine {
     this.addedAt,
     this.updatedAt,
     this.stockUpdatedAt,
+    this.photoId,
+    this.photoAt,
   });
 
   final String id;
@@ -98,6 +100,13 @@ class Medicine {
 
   /// When the remainder was last changed («обновлено 20 октября»).
   final DateTime? stockUpdatedAt;
+
+  /// The package's own photo (`PackagePhotoStore`, on the server — `/api/photos`).
+  /// `null` — the catalog photo or the placeholder.
+  final String? photoId;
+
+  /// When the own photo was taken («Фото от 12 июля 2026»).
+  final DateTime? photoAt;
 
   String get dosageLabel => dosage.isEmpty ? 'Дозировка не указана' : dosage;
 
@@ -164,7 +173,12 @@ class Medicine {
     DateTime? updatedAt,
     DateTime? stockUpdatedAt,
     String? notes,
+    String? photoId,
+    DateTime? photoAt,
+    bool clearPhoto = false,
   }) => Medicine(
+    photoId: clearPhoto ? null : photoId ?? this.photoId,
+    photoAt: clearPhoto ? null : photoAt ?? this.photoAt,
     description: description,
     usage: usage,
     storage: storage,
@@ -234,6 +248,8 @@ class Medicine {
     'addedAt': addedAt?.toIso8601String(),
     'updatedAt': updatedAt?.toIso8601String(),
     'stockUpdatedAt': stockUpdatedAt?.toIso8601String(),
+    'photoId': photoId,
+    'photoAt': photoAt?.toIso8601String(),
   };
 
   factory Medicine.fromJson(Map<String, Object?> json) => Medicine(
@@ -277,5 +293,7 @@ class Medicine {
     addedAt: DateTime.tryParse(json['addedAt'] as String? ?? ''),
     updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? ''),
     stockUpdatedAt: DateTime.tryParse(json['stockUpdatedAt'] as String? ?? ''),
+    photoId: json['photoId'] as String?,
+    photoAt: DateTime.tryParse(json['photoAt'] as String? ?? ''),
   );
 }

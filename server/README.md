@@ -60,6 +60,15 @@ python3 -m unittest discover -s server/tests -v
 | GET `/api/cloud` | Администратор или подписавший текущую редакцию согласия: `revision`, `data` (JSON-документ аптечек аккаунта, формат — `lib/features/accounts/domain/cloud_sync.dart`) и `updatedAt`; ничего не сохранено — `revision: 0`, `data: null`. Остальным 423 |
 | POST `/api/cloud/save` | Как `GET /api/cloud`, CSRF: `baseRevision`, `data` (до 8 МБ). Если с `baseRevision` кто-то уже сохранил — 409 `revision_conflict`, клиент сливает новую копию и повторяет |
 | POST `/api/account/snapshot`, `/api/account/health-consent` | Всегда 423, облако не включается клиентской галочкой |
+| GET `/api/kits` | Общие аптечки аккаунта (свои и чужие): `role` (`owner`/`edit`/`view`), `revision`, `data` (`{"pharmacy","medicines"}`), `owner`, `members`, `changes` (последние 20), владельцу — `invites`. Как и всё ниже, кроме `preview` и `decline`, — только с открытым облаком, иначе 423 |
+| POST `/api/kits/share` | `kitId` (UUID), `data`: аптечка становится общей, владелец — аккаунт. Повтор возвращает её как есть |
+| POST `/api/kits/save` | `kitId`, `baseRevision`, `data` (до 4 МБ); `view` — 403 `not_allowed`, чужая правка — 409 `revision_conflict`. Разница с прежней копией пишется в `changes` |
+| POST `/api/kits/delete`, `/api/kits/leave` | `kitId`: владелец удаляет у всех / участник выходит |
+| POST `/api/kits/invite`, `/api/kits/invite/revoke` | `kitId`, `role` → `token` (один раз, хранится хеш; 7 дней, на одного человека) / `inviteId` |
+| POST `/api/kits/member`, `/api/kits/member/remove` | `kitId`, `accountId`, `role`: права участника / «Закрыть доступ» |
+| POST `/api/invites/preview`, `/api/invites/decline` | `token`, без сеанса: кто и куда приглашает (без лекарств; у отвеченной или старой ссылки — только `status`) / отказ |
+| POST `/api/invites/accept` | `token`: аккаунт становится участником. 410 `invite_expired`, `invite_accepted`, `invite_declined`, `invite_revoked` |
+| POST `/api/photos/upload`, `/api/photos/get`, `/api/photos/delete` | `id` (UUID), `contentType`, `data` (base64, до 1,5 МБ). Видят автор и участники общей аптечки, где фото стоит на упаковке; удаляет автор |
 | GET `/api/push/key` | `publicKey` — открытый ключ VAPID (base64url) для `pushManager.subscribe`; без `cryptography` — 503 `push_not_configured` |
 | POST `/api/push/register` | `subscription` (`PushSubscription.toJSON()`: `endpoint`, `keys.p256dh`, `keys.auth`), необязательные `deviceId` и `secret` уже известного устройства; возвращает `deviceId`, `secret`. Принимаются только адреса push-сервисов Apple, Google, Mozilla, Microsoft; новых устройств — не больше 30 за 15 минут с одного IP |
 | POST `/api/push/plan` | `deviceId`, `secret`, `items` (до 150): `id`, `at` (Unix-время, с), `kind` (`intake`/`stock`/`digest`), `tag`, `time` (`ЧЧ:ММ`), `count`, `intakes`. Заменяет неотправленные пуши; уже отправленный (тот же `id` и `at`) не повторяется. Текстов сервер не принимает и не хранит (присланные `title`/`body` отбрасываются): он сам пишет общие тексты «Без названий и доз». Устройство не связано с аккаунтом, сеанс не нужен. Возвращает `planned`. Неизвестное устройство — 404 `unknown_device` |

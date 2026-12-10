@@ -1,8 +1,11 @@
 import 'package:aptechka/core/design/design.dart';
+import 'package:aptechka/core/utils/date_labels.dart';
 import 'package:aptechka/core/utils/drug_text.dart';
 import 'package:aptechka/core/widgets/design_icon.dart';
+import 'package:aptechka/features/inventory/application/package_photos.dart';
 import 'package:aptechka/features/inventory/data/drug_photo_catalog.dart';
 import 'package:aptechka/features/inventory/domain/package_status.dart';
+import 'package:aptechka/features/inventory/presentation/package_photo_picker.dart';
 import 'package:aptechka/features/inventory/presentation/widgets/package_photo_viewer.dart';
 import 'package:aptechka/features/medicines/domain/medicine.dart';
 import 'package:aptechka/features/medicines/domain/medicine_purpose.dart';
@@ -19,6 +22,7 @@ class PackageCard extends StatelessWidget {
     required this.onTap,
     this.place,
     this.statusNote,
+    this.stockNote,
     super.key,
   });
 
@@ -34,6 +38,10 @@ class PackageCard extends StatelessWidget {
   /// Added to the status line: «Закончилось · ибупрофен» when the search
   /// matched the active ingredient (835:8961).
   final String? statusNote;
+
+  /// «Ольга: −2 таблетки вчера» instead of the remainder in a shared kit
+  /// (1696:24953).
+  final String? stockNote;
 
   @override
   Widget build(BuildContext context) {
@@ -146,7 +154,7 @@ class PackageCard extends StatelessWidget {
                                   package.form,
                                   unit: package.unit,
                                 ),
-                                label: amountLabel(package),
+                                label: stockNote ?? amountLabel(package),
                               ),
                             ],
                           ),
@@ -222,14 +230,17 @@ class _Tag extends StatelessWidget {
   }
 }
 
-/// Figma «Image» (671:1984): photo by exact GTIN on white, or the
-/// «without» placeholder — plate background with a 24 pt icon.
+/// Figma «Image» (671:1984): the package's own photo, the catalog photo by
+/// exact GTIN on white, or the «without» placeholder — plate background
+/// with a 24 pt icon.
 class PackagePhoto extends ConsumerWidget {
   PackagePhoto({
-    required Medicine package,
+    required Medicine this.package,
     this.width = 90,
     this.height = 132,
     this.expandable = false,
+    this.canEdit = false,
+    this.shared = false,
     super.key,
   }) : gtin = package.catalogEntryId?.startsWith('mdlp:') == true
            ? package.catalogEntryId!.substring(5)
@@ -245,7 +256,13 @@ class PackagePhoto extends ConsumerWidget {
     this.height = 132,
     this.placeholderIcon = 'form-bandage-24',
     super.key,
-  }) : expandable = false;
+  }) : package = null,
+       canEdit = false,
+       shared = false,
+       expandable = false;
+
+  /// `null` for a catalog entry.
+  final Medicine? package;
 
   /// Icon of the «without» placeholder: the form icon in the catalog rows
   /// (889:15566), a bandage on package cards.
@@ -253,8 +270,15 @@ class PackagePhoto extends ConsumerWidget {
 
   final String? gtin;
 
-  /// A tap opens the photo full screen (879:14917).
+  /// A tap opens the photo full screen (879:14917); without a photo it
+  /// offers to add one.
   final bool expandable;
+
+  /// The person may add, replace and delete the package's photo.
+  final bool canEdit;
+
+  /// The kit is shared: deleting the photo concerns its members too.
+  final bool shared;
   final String name;
   final double width;
   final double height;
@@ -262,37 +286,111 @@ class PackagePhoto extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = context.palette;
-    final photo = ref.watch(drugPhotoProvider(gtin)).asData?.value;
+    final package = this.package;
+    final ownId = package?.photoId;
+    final own = ownId == null
+        ? null
+        : ref.watch(packagePhotoProvider(ownId)).asData?.value;
+    final catalog = ref.watch(drugPhotoProvider(gtin)).asData?.value;
     final placeholder = ColoredBox(
       color: palette.background,
       child: Center(child: DesignIcon(placeholderIcon, size: 24)),
     );
+    final label = 'Фото упаковки ${readableDrugName(name)}';
+    final Widget picture;
+    if (own != null) {
+      picture = Image.memory(
+        own,
+        width: width,
+        height: height,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        // A small copy in memory: the stored photo is up to 1600 px.
+        cacheHeight: (height * 1.5 * MediaQuery.devicePixelRatioOf(context))
+            .round(),
+        semanticLabel: label,
+        // The placeholder until the photo is decoded.
+        frameBuilder: (_, child, frame, loaded) =>
+            frame == null && !loaded ? placeholder : child,
+        errorBuilder: (_, _, _) => placeholder,
+      );
+    } else if (catalog != null) {
+      picture = ColoredBox(
+        color: Colors.white,
+        child: Image.asset(
+          catalog.asset,
+          fit: BoxFit.contain,
+          semanticLabel: label,
+          errorBuilder: (_, _, _) => placeholder,
+        ),
+      );
+    } else {
+      picture = placeholder;
+    }
     final box = SizedBox(
       width: width,
       height: height,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AppRadius.sm),
-        child: photo == null
-            ? placeholder
-            : ColoredBox(
-                color: Colors.white,
-                child: Image.asset(
-                  photo.asset,
-                  fit: BoxFit.contain,
-                  semanticLabel: 'Фото упаковки ${readableDrugName(name)}',
-                  errorBuilder: (_, _, _) => placeholder,
-                ),
-              ),
+        child: picture,
       ),
     );
-    if (!expandable || photo == null) return box;
+    final editable = canEdit && package != null;
+    final hasPhoto = own != null || catalog != null;
+    if (!expandable || (!hasPhoto && !editable)) return box;
     return Semantics(
       container: true,
       button: true,
-      label: 'Открыть фото',
+      label: hasPhoto ? 'Открыть фото' : 'Добавить фото',
       child: GestureDetector(
-        onTap: () => showPackagePhoto(context, photo: photo, name: name),
-        child: box,
+        onTap: () {
+          if (!hasPhoto) {
+            changePackagePhoto(context, ref, package!);
+            return;
+          }
+          final takenAt = package?.photoAt;
+          showPackagePhoto(
+            context,
+            image: own != null
+                ? MemoryImage(own)
+                : AssetImage(catalog!.asset) as ImageProvider,
+            name: name,
+            caption: own == null
+                ? catalog!.credit
+                : takenAt == null
+                ? 'Своё фото'
+                : 'Фото от ${compactDate(takenAt)}',
+            onReplace: editable
+                ? (viewer) => changePackagePhoto(viewer, ref, package)
+                : null,
+            onDelete: editable && own != null
+                ? (viewer) =>
+                      deletePackagePhoto(viewer, ref, package, shared: shared)
+                : null,
+          );
+        },
+        child: hasPhoto
+            ? box
+            : Stack(
+                children: [
+                  box,
+                  // Not drawn: the placeholder says that a photo can be added.
+                  Positioned(
+                    left: 4,
+                    right: 4,
+                    bottom: 12,
+                    child: ExcludeSemantics(
+                      child: Text(
+                        'Добавить фото',
+                        textAlign: TextAlign.center,
+                        style: AppTypography.caption.copyWith(
+                          color: palette.brandPrimary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
       ),
     );
   }

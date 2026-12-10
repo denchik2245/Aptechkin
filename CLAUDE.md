@@ -98,6 +98,7 @@ lib/
 | swipe action + свайп | `SwipeActionButton`, `SwipeReveal` |
 | nav bar / title, nav bar / modal, nav bar / card | `TitleNavBar`, `TitleNavBar.modal`, `TitleNavBar.card` |
 | Arrow | `ChevronArrow` |
+| карточка с иллюстрацией 230 над краем (камера, приглашение, «Доступ закрыт») | `IllustratedCard` |
 | пустое состояние с картинкой | `EmptyStateCard` |
 | select | `AppSelect` |
 | segmented | `AppSegmented` |

@@ -19,7 +19,9 @@ import 'package:aptechka/core/utils/date_labels.dart';
 import 'package:aptechka/core/utils/drug_text.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
 import 'package:aptechka/features/inventory/data/drug_catalog_service.dart';
+import 'package:aptechka/features/inventory/application/package_photos.dart';
 import 'package:aptechka/features/inventory/data/drug_photo_catalog.dart';
+import 'package:aptechka/features/inventory/presentation/package_photo_picker.dart';
 import 'package:aptechka/features/inventory/domain/app_state.dart';
 import 'package:aptechka/features/inventory/domain/bound_code.dart';
 import 'package:aptechka/features/inventory/domain/drug_catalog_variant.dart';
@@ -35,6 +37,7 @@ import 'package:aptechka/features/medicines/domain/medicine_purpose.dart';
 import 'package:aptechka/features/medicines/domain/stock_level.dart';
 import 'package:aptechka/features/onboarding/data/onboarding_store.dart';
 import 'package:aptechka/features/scanner/application/add_batch.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -134,6 +137,12 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
   List<MedicinePurpose> _purposes = const [];
   String _customPurpose = '';
   String _notes = '';
+
+  /// A photo chosen in the form: kept on the device only on «Сохранить».
+  Uint8List? _newPhoto;
+
+  /// The edited package's own photo; `null` after «Удалить фото».
+  String? _photoId;
 
   bool _submitted = false;
   bool _saving = false;
@@ -243,6 +252,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     _purposes = package.purposes;
     _customPurpose = package.customPurpose ?? '';
     _notes = package.notes ?? '';
+    _photoId = package.photoId;
     _initialSignature = _signature;
   }
 
@@ -264,6 +274,8 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     _purposes.join(','),
     _customPurpose,
     _notes,
+    _photoId,
+    _newPhoto == null ? '' : identityHashCode(_newPhoto),
   ].join('|');
 
   void _fillEntry(DrugCatalogEntry entry, {DrugCatalogVariant? variant}) {
@@ -557,6 +569,10 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     }
     setState(() => _saving = true);
     try {
+      final photo = _newPhoto;
+      final photoId = photo == null
+          ? null
+          : await storePackagePhoto(ref, photo);
       final id = await ref
           .read(appControllerProvider.notifier)
           .addMedicine(
@@ -596,6 +612,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
             purposes: _purposes,
             customPurpose: _customPurpose,
             notes: _notes,
+            photoId: photoId,
           );
       if (!mounted) return;
       final router = GoRouter.of(context);
@@ -664,7 +681,19 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
 
     final mode = _mode;
     final level = mode == StockMode.level;
+    setState(() => _saving = true);
+    final photo = _newPhoto;
+    final photoId = photo == null
+        ? _photoId
+        : await storePackagePhoto(ref, photo);
+    if (!mounted) return;
     final updated = Medicine(
+      photoId: photoId,
+      photoAt: photo != null
+          ? DateTime.now()
+          : photoId == null
+          ? null
+          : original.photoAt,
       id: original.id,
       pharmacyId: kitId,
       name: matched
@@ -716,9 +745,11 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
       updatedAt: original.updatedAt,
       stockUpdatedAt: original.stockUpdatedAt,
     );
-    setState(() => _saving = true);
     try {
+      final photos = ref.read(photoSyncProvider.notifier);
       await ref.read(appControllerProvider.notifier).replacePackage(updated);
+      final old = original.photoId;
+      if (old != null && old != photoId) await photos.forget(old);
       if (mounted) context.pop(true);
     } catch (_) {
       if (mounted) {
@@ -1177,8 +1208,27 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     );
   }
 
+  Future<void> _pickPhoto() async {
+    final pick = await pickPackagePhoto(
+      context,
+      ref,
+      canRemove: _newPhoto != null || _photoId != null,
+    );
+    if (!mounted || pick == null) return;
+    setState(() {
+      switch (pick) {
+        case PhotoTaken(:final bytes):
+          _newPhoto = bytes;
+        case PhotoRemoved():
+          _newPhoto = null;
+          _photoId = null;
+      }
+    });
+  }
+
   Widget _moreSection() {
     final entry = _selectedEntry;
+    final ownPhoto = _newPhoto != null || _photoId != null;
     final catalogPhoto =
         entry != null &&
         _selectedVariant?.isAmbiguous != true &&
@@ -1196,14 +1246,12 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
             ),
             ActionRow(
               title: 'Фото упаковки',
-              subtitle: catalogPhoto ? 'Из справочника' : null,
-              onTap: () => showAppToast(
-                context,
-                catalogPhoto
-                    ? 'Фото взяли из справочника'
-                    : 'Своё фото можно будет добавить позже',
-                bottomOffset: 24,
-              ),
+              subtitle: ownPhoto
+                  ? 'Своё фото'
+                  : catalogPhoto
+                  ? 'Из справочника'
+                  : null,
+              onTap: _pickPhoto,
             ),
             ActionRow(
               title: 'Заметка',

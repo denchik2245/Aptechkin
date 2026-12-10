@@ -12,7 +12,9 @@ import 'package:aptechka/features/reminders/domain/treatment_course.dart';
 /// stay on the device.
 ///
 /// Kits belong to the account when `Pharmacy.ownerAccountId` is its id;
-/// other kits stay only on this phone.
+/// other kits stay only on this phone. A shared kit is a document of its
+/// own (`shared_kit_sync.dart`): here are only the person's courses,
+/// reminders and shopping marks for its packages.
 typedef CloudDocument = Map<String, Object?>;
 
 /// Version of [CloudDocument]; a newer app may add fields.
@@ -47,7 +49,7 @@ CloudDocument cloudPart(AppState state, String accountId) {
     return items.toList()..sort((a, b) => key(a).compareTo(key(b)));
   }
 
-  return _plain({
+  return plainJson({
     'format': cloudDocumentFormat,
     'pharmacies': [for (final kit in part.kits) kit.toJson()],
     'medicines': sorted('medicines', part.medicines.map((m) => m.toJson())),
@@ -58,7 +60,7 @@ CloudDocument cloudPart(AppState state, String accountId) {
       part.intakeRecords.map((r) => r.toJson()),
     ),
     'treatmentShoppingIds': [
-      ...state.treatmentShoppingIds.where(part.medicineIds.contains),
+      ...state.treatmentShoppingIds.where(part.tracks),
     ]..sort(),
   });
 }
@@ -168,7 +170,7 @@ AppState withCloudPart(
     ],
     treatmentShoppingIds: {
       for (final id in local.treatmentShoppingIds)
-        if (!old.medicineIds.contains(id)) id,
+        if (!old.tracks(id)) id,
       for (final id in (document['treatmentShoppingIds'] as List? ?? const []))
         id as String,
     }.toList(),
@@ -189,10 +191,10 @@ CloudDocument mergeCloud(
   final result = <String, Object?>{'format': cloudDocumentFormat};
   for (final collection in _collections) {
     final key = _keyOf(collection);
-    final merged = _merge3<Map<String, Object?>>(
-      _items(base?[collection]),
-      _items(local[collection]),
-      _items(remote[collection]),
+    final merged = mergeById<Map<String, Object?>>(
+      jsonItems(base?[collection]),
+      jsonItems(local[collection]),
+      jsonItems(remote[collection]),
       key,
       (a, b) => jsonEncode(a) == jsonEncode(b),
     );
@@ -201,14 +203,14 @@ CloudDocument mergeCloud(
     }
     result[collection] = merged;
   }
-  result['treatmentShoppingIds'] = _merge3<String>(
+  result['treatmentShoppingIds'] = mergeById<String>(
     _strings(base?['treatmentShoppingIds']),
     _strings(local['treatmentShoppingIds']),
     _strings(remote['treatmentShoppingIds']),
     (id) => id,
     (a, b) => a == b,
   )..sort();
-  return _plain(result);
+  return plainJson(result);
 }
 
 /// Marks [kitIds] as the account's kits («Сохранить N аптечки»).
@@ -247,7 +249,7 @@ class _CloudSelection {
   _CloudSelection(AppState state, String accountId) {
     kits = [
       for (final kit in state.pharmacies)
-        if (kit.ownerAccountId == accountId) kit,
+        if (kit.ownerAccountId == accountId && !kit.inSharedCloud) kit,
     ];
     kitIds = {for (final kit in kits) kit.id};
     medicines = [
@@ -255,9 +257,19 @@ class _CloudSelection {
         if (kitIds.contains(item.pharmacyId)) item,
     ];
     medicineIds = {for (final item in medicines) item.id};
+    final sharedIds = {
+      for (final kit in state.pharmacies)
+        if (kit.inSharedCloud) kit.id,
+    };
+    _elsewhere = {
+      for (final item in state.medicines)
+        if (!kitIds.contains(item.pharmacyId) &&
+            !sharedIds.contains(item.pharmacyId))
+          item.id,
+    };
     reminders = [
       for (final item in state.reminders)
-        if (medicineIds.contains(item.medicineId)) item,
+        if (tracks(item.medicineId)) item,
     ];
     reminderIds = {for (final item in reminders) item.id};
     courseIds = {for (final item in reminders) ?item.courseId};
@@ -271,6 +283,14 @@ class _CloudSelection {
     ];
   }
 
+  /// Packages of the kits that stay only on this phone.
+  late final Set<String> _elsewhere;
+
+  /// The account keeps the courses and marks of the package [medicineId]:
+  /// it is in the account's kit, in a shared one, or in a shared kit this
+  /// phone has not loaded yet (the marks arrive first on a new phone).
+  bool tracks(String medicineId) => !_elsewhere.contains(medicineId);
+
   late final List<Pharmacy> kits;
   late final Set<String> kitIds;
   late final List<Medicine> medicines;
@@ -282,13 +302,16 @@ class _CloudSelection {
   late final List<IntakeRecord> intakeRecords;
 }
 
-List<T> _merge3<T>(
+/// Three-way merge of two lists by [key], see [mergeCloud]; [resolve] joins
+/// an item changed on both sides.
+List<T> mergeById<T>(
   List<T> base,
   List<T> local,
   List<T> remote,
   String Function(T) key,
-  bool Function(T, T) same,
-) {
+  bool Function(T, T) same, {
+  T Function(T base, T mine, T theirs)? resolve,
+}) {
   final b = {for (final item in base) key(item): item};
   final l = {for (final item in local) key(item): item};
   final r = {for (final item in remote) key(item): item};
@@ -309,13 +332,13 @@ List<T> _merge3<T>(
       result.add(mine);
     } else {
       // Changed on both sides: the version saved first wins.
-      result.add(theirs);
+      result.add(resolve?.call(inBase, mine, theirs) ?? theirs);
     }
   }
   return result;
 }
 
-List<Map<String, Object?>> _items(Object? value) => [
+List<Map<String, Object?>> jsonItems(Object? value) => [
   for (final item in (value as List? ?? const []))
     Map<String, Object?>.from(item as Map),
 ];
@@ -325,7 +348,7 @@ List<String> _strings(Object? value) => [
 ];
 
 /// JSON-only values (as the server returns them), so documents compare.
-CloudDocument _plain(Map<String, Object?> value) =>
+CloudDocument plainJson(Map<String, Object?> value) =>
     Map<String, Object?>.from(jsonDecode(jsonEncode(value)) as Map);
 
 String _name(String value) => value.trim().toLowerCase();

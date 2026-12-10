@@ -1,7 +1,9 @@
 import 'package:aptechka/app/routes.dart';
 import 'package:aptechka/features/accounts/presentation/account_screen.dart';
 import 'package:aptechka/features/accounts/presentation/consent_screen.dart';
+import 'package:aptechka/features/accounts/presentation/invitation_screens.dart';
 import 'package:aptechka/features/accounts/presentation/save_kits_screen.dart';
+import 'package:aptechka/features/accounts/presentation/shared_access_screen.dart';
 import 'package:aptechka/features/accounts/presentation/sign_in_screen.dart';
 import 'package:aptechka/features/onboarding/data/onboarding_store.dart';
 import 'package:aptechka/features/onboarding/presentation/notifications_prompt_screen.dart';
@@ -42,7 +44,11 @@ final appRouter = GoRouter(
   redirect: (context, state) {
     final completed = OnboardingStore.completed.value;
     final inOnboarding = state.matchedLocation.startsWith(AppRoutes.onboarding);
-    if (completed == false && !inOnboarding) return AppRoutes.onboarding;
+    // A person who came by an invitation sees it before the onboarding.
+    final invited = state.matchedLocation.startsWith(AppRoutes.invitationRoot);
+    if (completed == false && !inOnboarding && !invited) {
+      return AppRoutes.onboarding;
+    }
     if (completed == true && state.matchedLocation == AppRoutes.onboarding) {
       return AppRoutes.kits;
     }
@@ -68,6 +74,31 @@ final appRouter = GoRouter(
             GoRoute(
               path: AppRoutes.kits,
               builder: (context, state) => const PharmaciesScreen(),
+            ),
+            GoRoute(
+              path: '/kits/:kit/closed',
+              builder: (context, state) =>
+                  AccessClosedScreen(kitId: state.pathParameters['kit']!),
+            ),
+            // The Android app gets the whole link: `/invite/#/invite/<token>`.
+            GoRoute(
+              path: AppRoutes.invitationRoot,
+              redirect: (context, state) {
+                if (state.uri.pathSegments.length > 1) return null;
+                final target = state.uri.fragment;
+                return target.startsWith('${AppRoutes.invitationRoot}/')
+                    ? target
+                    : AppRoutes.kits;
+              },
+              routes: [
+                GoRoute(
+                  path: ':token',
+                  builder: (context, state) => InvitationScreen(
+                    key: ValueKey(state.pathParameters['token']),
+                    token: state.pathParameters['token']!,
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -274,6 +305,15 @@ final appRouter = GoRouter(
       parentNavigatorKey: _rootNavigatorKey,
       path: AppRoutes.places,
       builder: (context, state) => const PlacesScreen(),
+    ),
+    GoRoute(
+      parentNavigatorKey: _rootNavigatorKey,
+      path: '/kits/:kit/access',
+      builder: (context, state) =>
+          SharedAccessScreen(
+            key: ValueKey(state.pathParameters['kit']),
+            kitId: state.pathParameters['kit']!,
+          ),
     ),
     GoRoute(
       parentNavigatorKey: _rootNavigatorKey,

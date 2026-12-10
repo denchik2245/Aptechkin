@@ -217,7 +217,7 @@ class AuthTests(unittest.TestCase):
         migrate(db)
         self.assertEqual(db.execute('SELECT authenticated_at FROM sessions').fetchone()[0], 5)
         self.assertIn('reauth', db.execute("SELECT sql FROM sqlite_master WHERE name='email_challenges'").fetchone()[0])
-        self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 5)
+        self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 6)
         self.assertIn('push_items', {row[0] for row in db.execute("SELECT name FROM sqlite_master")})
 
 

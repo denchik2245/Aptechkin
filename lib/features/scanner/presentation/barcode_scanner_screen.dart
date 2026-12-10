@@ -8,6 +8,7 @@ import 'package:aptechka/core/platform/web_launch.dart';
 import 'package:aptechka/core/ui/app_button.dart';
 import 'package:aptechka/core/ui/app_sheet.dart';
 import 'package:aptechka/core/ui/app_toast.dart';
+import 'package:aptechka/core/ui/illustrated_card.dart';
 import 'package:aptechka/core/ui/nav_bars.dart';
 import 'package:aptechka/core/ui/status_banner.dart';
 import 'package:aptechka/core/utils/drug_text.dart';
@@ -504,7 +505,7 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
                       ),
                 Expanded(
                   child: _stage == _Stage.intro
-                      ? _InfoCard(
+                      ? IllustratedCard(
                           image:
                               'assets/illustrations/scanner/camera-intro.webp',
                           title: 'Сканируйте упаковку',
@@ -514,7 +515,8 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
                               'Снимки никуда не отправляем',
                           primaryLabel: 'Включить камеру',
                           onPrimary: _allowCamera,
-                          onSecondary: _searchByName,
+                          secondaryLabel: 'Найти по названию',
+          onSecondary: _searchByName,
                         )
                       : _camera(context),
                 ),
@@ -572,7 +574,7 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
         // «Нет доступа к камере · Safari» (1751:26533): the site setting is
         // changed in Safari, then the user tries again.
         final safari = denied && isIphoneSafariTab;
-        return _InfoCard(
+        return IllustratedCard(
           image: 'assets/illustrations/scanner/camera-denied.webp',
           title: denied ? 'Нет доступа к камере' : 'Камера недоступна',
           text: safari
@@ -594,6 +596,7 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
               ? 'Открыть настройки'
               : 'Попробовать ещё раз',
           onPrimary: denied && !safari ? openCameraSettings : controller.start,
+          secondaryLabel: 'Найти по названию',
           onSecondary: _searchByName,
         );
       },
@@ -752,125 +755,6 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
           ),
         );
       },
-    );
-  }
-}
-
-/// Card from «Перед доступом к камере» (891:16411) and «Нет доступа к
-/// камере» (713:2225, 1751:26533): a 230 pt illustration over the top edge,
-/// title and text 8 apart, Safari's steps on a plate, buttons 24 below.
-class _InfoCard extends StatelessWidget {
-  const _InfoCard({
-    required this.image,
-    required this.title,
-    required this.text,
-    required this.primaryLabel,
-    required this.onPrimary,
-    required this.onSecondary,
-    this.steps = const [],
-  });
-
-  final String image;
-  final String title;
-  final String text;
-  final List<String> steps;
-  final String primaryLabel;
-  final VoidCallback onPrimary;
-  final VoidCallback onSecondary;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return LayoutBuilder(
-      builder: (context, constraints) => SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 93 + 16, 16, 24),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            minHeight: (constraints.maxHeight - 93 - 40).clamp(
-              0,
-              double.infinity,
-            ),
-          ),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 358),
-              child: Stack(
-                clipBehavior: Clip.none,
-                alignment: Alignment.topCenter,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.fromLTRB(24, 120, 24, 24),
-                    decoration: BoxDecoration(
-                      color: palette.surfaceCard,
-                      borderRadius: BorderRadius.circular(AppRadius.lg),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          title,
-                          textAlign: TextAlign.center,
-                          style: AppTypography.h3.copyWith(
-                            color: palette.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          text,
-                          textAlign: TextAlign.center,
-                          style: AppTypography.bodySmall.copyWith(
-                            color: palette.textSecondary,
-                          ),
-                        ),
-                        if (steps.isNotEmpty) ...[
-                          const SizedBox(height: 12),
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: palette.surfacePlate,
-                              borderRadius: BorderRadius.circular(AppRadius.sm),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                for (final (i, step) in steps.indexed) ...[
-                                  if (i > 0) const SizedBox(height: 8),
-                                  Text(
-                                    '${i + 1}. $step',
-                                    style: AppTypography.bodySmall.copyWith(
-                                      color: palette.textPrimary,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 24),
-                        AppButton(label: primaryLabel, onPressed: onPrimary),
-                        const SizedBox(height: 8),
-                        AppButton.secondary(
-                          label: 'Найти по названию',
-                          onPressed: onSecondary,
-                        ),
-                      ],
-                    ),
-                  ),
-                  Positioned(
-                    top: -93,
-                    child: Image.asset(
-                      image,
-                      width: 230,
-                      height: 230,
-                      excludeFromSemantics: true,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

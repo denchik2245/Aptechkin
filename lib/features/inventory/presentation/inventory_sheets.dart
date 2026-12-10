@@ -9,6 +9,8 @@ import 'package:aptechka/core/ui/radio_card.dart';
 import 'package:aptechka/core/utils/drug_text.dart';
 import 'package:aptechka/core/utils/russian_count.dart';
 import 'package:aptechka/core/widgets/design_icon.dart';
+import 'package:aptechka/features/accounts/domain/shared_kit.dart';
+import 'package:aptechka/features/accounts/domain/shared_kit_labels.dart';
 import 'package:aptechka/features/inventory/domain/app_state.dart';
 import 'package:aptechka/features/inventory/domain/kit_operations.dart';
 import 'package:aptechka/features/inventory/domain/kit_state.dart';
@@ -128,7 +130,7 @@ Future<KitSwitcherResult?> showKitSwitcher(
   );
 }
 
-enum KitMenuAction { state, places, rename, delete, leave }
+enum KitMenuAction { state, places, access, rename, delete, leave }
 
 /// «Аптечка / Меню» (827:6006), someone else's kit (1407:20776) and a
 /// view-only one (1407:20881).
@@ -136,6 +138,7 @@ Future<KitMenuAction?> showKitMenu(
   BuildContext context, {
   required AppState state,
   required Pharmacy kit,
+  SharedKitSnapshot? shared,
 }) {
   final places = state.placesOf(kit.id).length;
   final categories = kitCategories(
@@ -165,6 +168,12 @@ Future<KitMenuAction?> showKitMenu(
                     ? 'Пока нет мест'
                     : russianCount(places, 'место', 'места', 'мест'),
                 onTap: () => Navigator.pop(sheetContext, KitMenuAction.places),
+              ),
+            if (kit.isOwn || kit.inSharedCloud)
+              ActionRow(
+                title: 'Общий доступ',
+                subtitle: accessSummary(kit, shared),
+                onTap: () => Navigator.pop(sheetContext, KitMenuAction.access),
               ),
             if (kit.isOwn)
               ActionRow(

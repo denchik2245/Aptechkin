@@ -1,4 +1,5 @@
 import 'package:aptechka/features/accounts/application/cloud_account_controller.dart';
+import 'package:aptechka/features/accounts/domain/shared_kit_sync.dart';
 import 'package:aptechka/features/inventory/data/medicine_repository.dart';
 import 'package:aptechka/features/inventory/domain/app_state.dart';
 import 'package:aptechka/features/inventory/domain/kit_icon.dart';
@@ -62,6 +63,7 @@ class AppController extends AsyncNotifier<AppState> {
     String? notes,
     List<MedicinePurpose> purposes = const [],
     String? customPurpose,
+    String? photoId,
   }) async {
     final current = state.requireValue;
     final kitId = pharmacyId ?? current.selectedPharmacyId;
@@ -74,6 +76,8 @@ class AppController extends AsyncNotifier<AppState> {
       addedAt: addedAt,
       updatedAt: addedAt,
       stockUpdatedAt: addedAt,
+      photoId: photoId,
+      photoAt: photoId == null ? null : addedAt,
       stockLevel: stockLevel,
       tracksStock: tracksStock,
       noExpiry: noExpiry,
@@ -247,6 +251,16 @@ class AppController extends AsyncNotifier<AppState> {
     medicineId,
     (item) => item.copyWith(purposes: purposes, customPurpose: custom),
   );
+
+  /// The package's own photo (already in `PackagePhotoStore` under
+  /// [photoId]); `null` removes it, back to the catalog photo.
+  Future<void> setPackagePhoto(String medicineId, String? photoId) =>
+      _editPackage(
+        medicineId,
+        (item) => photoId == null
+            ? item.copyWith(clearPhoto: true)
+            : item.copyWith(photoId: photoId, photoAt: DateTime.now()),
+      );
 
   /// «Добавить заметку» from the package card; an empty note removes it.
   Future<void> setNotes(String medicineId, String notes) =>
@@ -607,15 +621,25 @@ class AppController extends AsyncNotifier<AppState> {
     return account != null && account.cloudEnabled ? account.id : null;
   }
 
+  /// The new state is visible at once, so a change made while the previous
+  /// one is being written (the cloud, another tap) starts from it. A failed
+  /// write brings the old state back.
   Future<void> _commit(AppState updated) async {
-    await _repository!.save(updated);
+    final previous = state;
     state = AsyncData(updated);
+    try {
+      await _repository!.save(updated);
+    } catch (_) {
+      if (identical(state.asData?.value, updated)) state = previous;
+      rethrow;
+    }
   }
 
   Future<void> updateSettings(AppSettings settings) =>
       _commit(state.requireValue.copyWith(settings: settings));
 
-  Future<void> restoreBackup(AppState backup) {
+  Future<void> restoreBackup(AppState file) {
+    final backup = restoredBeside(state.requireValue, file);
     final scopeId = state.requireValue.profileScopeId;
     return _commit(
       backup.copyWith(

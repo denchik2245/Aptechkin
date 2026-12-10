@@ -41,6 +41,14 @@ String accountErrorText(String code) => switch (code) {
   'reauthentication_required' => 'Подтвердите вход кодом из письма',
   'email_identity_missing' => 'У аккаунта нет почты для подтверждения',
   'invalid_name' => 'Имя — от 1 до 40 символов',
+  'invite_not_found' => 'Приглашение не найдено',
+  'invite_expired' => 'Ссылка устарела. Попросите новую',
+  'invite_accepted' ||
+  'invite_declined' => 'На это приглашение уже ответили. Попросите новое',
+  'invite_revoked' => 'Приглашение отозвано',
+  'own_kit' => 'Это ваша аптечка',
+  'kit_not_found' => 'Аптечка больше недоступна',
+  'too_many_invites' => 'Слишком много приглашений без ответа',
   'network' || 'api_unavailable' => 'Нет связи с сервером. Проверьте интернет',
   _ => 'Что-то пошло не так. Попробуйте ещё раз',
 };

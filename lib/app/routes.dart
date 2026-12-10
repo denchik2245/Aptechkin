@@ -58,6 +58,16 @@ abstract final class AppRoutes {
   static String kitStateCategory(String kitId, String category) =>
       '/kits/$kitId/state/$category';
 
+  /// «Общий доступ» (1696:26046) of a kit.
+  static String kitAccess(String kitId) => '/kits/$kitId/access';
+
+  /// «Доступ к аптечке закрыт» (837:9717).
+  static String kitClosed(String kitId) => '/kits/$kitId/closed';
+
+  /// The invitation a link opens (1695:25654), see `inviteLink`.
+  static const invitationRoot = '/invite';
+  static String invitation(String token) => '$invitationRoot/$token';
+
   static const medicineSelect = '/medicine/select';
 
   /// «Поиск по названию» already filled with [query].

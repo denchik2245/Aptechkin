@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:aptechka/features/accounts/application/cloud_account_controller.dart';
+import 'package:aptechka/features/accounts/application/shared_kits_controller.dart';
 import 'package:aptechka/features/accounts/domain/account_errors.dart';
 import 'package:aptechka/features/accounts/domain/cloud_account.dart';
 import 'package:aptechka/features/accounts/domain/cloud_sync.dart';
 import 'package:aptechka/features/accounts/domain/cloud_sync_status.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
+import 'package:aptechka/features/inventory/application/package_photos.dart';
 import 'package:aptechka/features/inventory/domain/app_state.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -49,11 +51,16 @@ class CloudSyncController extends Notifier<CloudSyncState> {
     return account != null && account.cloudEnabled ? account : null;
   }
 
+  /// Kits of the account, the shared ones included.
+  static bool _hasKits(AppState app, String accountId) => app.pharmacies.any(
+    (kit) => kit.ownerAccountId == accountId || kit.inSharedCloud,
+  );
+
   void _changed(String accountId, AppState app) {
     final base = _readBase(accountId);
     final local = cloudPart(app, accountId);
     final pending = !sameCloud(local, base?.data);
-    final hasKits = (local['pharmacies']! as List).isNotEmpty;
+    final hasKits = _hasKits(app, accountId);
     if (pending != state.pending || hasKits != state.hasKits) {
       state = state.copyWith(pending: pending, hasKits: hasKits);
     }
@@ -108,7 +115,10 @@ class CloudSyncController extends Notifier<CloudSyncState> {
         state = CloudSyncState(
           phase: CloudSyncPhase.saved,
           savedAt: now,
-          hasKits: (target['pharmacies']! as List).isNotEmpty,
+          hasKits: _hasKits(
+            ref.read(appControllerProvider).requireValue,
+            account.id,
+          ),
         );
         break;
       }
@@ -149,6 +159,9 @@ class CloudSyncController extends Notifier<CloudSyncState> {
   /// phone's own ([keepKits]).
   Future<void> leave(String accountId, {required bool keepKits}) async {
     _timer?.cancel();
+    await ref
+        .read(sharedKitsProvider.notifier)
+        .leavePhone(keepOwn: keepKits);
     final controller = ref.read(appControllerProvider.notifier);
     final app = await ref.read(appControllerProvider.future);
     await controller.restoreSnapshot(
@@ -159,6 +172,7 @@ class CloudSyncController extends Notifier<CloudSyncState> {
     final preferences = await SharedPreferences.getInstance();
     await preferences.remove(storageKey);
     _cache = null;
+    unawaited(ref.read(photoSyncProvider.notifier).cleanUp());
   }
 
   _Base? _cache;

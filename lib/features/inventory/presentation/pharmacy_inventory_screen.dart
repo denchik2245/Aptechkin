@@ -13,6 +13,9 @@ import 'package:aptechka/core/widgets/async_value_view.dart';
 import 'package:aptechka/core/widgets/design_icon.dart';
 import 'package:aptechka/core/widgets/round_icon_button.dart';
 import 'package:aptechka/features/home/presentation/kit_sheets.dart';
+import 'package:aptechka/features/accounts/application/shared_kits_controller.dart';
+import 'package:aptechka/features/accounts/domain/cloud_sync_status.dart';
+import 'package:aptechka/features/accounts/domain/shared_kit_labels.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
 import 'package:aptechka/features/inventory/domain/app_state.dart';
 import 'package:aptechka/features/inventory/domain/kit_operations.dart';
@@ -118,13 +121,20 @@ class _PharmacyInventoryScreenState
   }
 
   Future<void> _openMenu(AppState state, Pharmacy kit) async {
-    final action = await showKitMenu(context, state: state, kit: kit);
+    final action = await showKitMenu(
+      context,
+      state: state,
+      kit: kit,
+      shared: ref.read(sharedKitsProvider).kits[kit.id],
+    );
     if (!mounted || action == null) return;
     switch (action) {
       case KitMenuAction.state:
         context.push(AppRoutes.kitState(kit.id));
       case KitMenuAction.places:
         context.push(AppRoutes.places);
+      case KitMenuAction.access:
+        context.push(AppRoutes.kitAccess(kit.id));
       case KitMenuAction.rename:
         final draft = await showKitEditorSheet(context, state: state, kit: kit);
         if (draft != null) {
@@ -243,8 +253,33 @@ class _PharmacyInventoryScreenState
     );
   }
 
+  /// The second part of the banner: who changed a shared kit last, who may
+  /// change a view-only one (825:4882); otherwise when it was checked.
+  String _bannerNote(Pharmacy kit, SharedKitsState shared, DateTime now) {
+    if (!kit.canEdit) {
+      return 'Только просмотр — изменять может ${kit.ownerLabel}';
+    }
+    return lastChangeLabel(shared.kits[kit.id], shared.accountId, now) ??
+        checkedAgoLabel(kit.checkedAt, now);
+  }
+
   Widget _content(AppState state, Pharmacy kit) {
     final all = state.medicinesIn(kit.id);
+    final shared = ref.watch(sharedKitsProvider);
+    if (all.isEmpty && !kit.canEdit) {
+      // Not drawn: nothing to add in a view-only kit.
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 80, 16, 132),
+          child: EmptyStateCard(
+            image: 'assets/illustrations/onboarding/empty-medicines.webp',
+            imageZoom: 1.1146,
+            title: 'Пока нет лекарств',
+            text: 'Добавлять их может ${kit.ownerLabel} — у вас только просмотр.',
+          ),
+        ),
+      );
+    }
     if (all.isEmpty) {
       return Center(
         child: SingleChildScrollView(
@@ -319,6 +354,12 @@ class _PharmacyInventoryScreenState
           package: package,
           now: now,
           warningDays: warningDays,
+          stockNote: writeOffNote(
+            shared.kits[kit.id],
+            package.id,
+            shared.accountId,
+            now,
+          ),
           onTap: () {
             if (_swiped != null) {
               setState(() => _swiped = null);
@@ -365,6 +406,8 @@ class _PharmacyInventoryScreenState
         child: ListView(
           padding: const EdgeInsets.fromLTRB(0, 8, 0, 132),
           children: [
+            if (shared.offline && shared.kits.containsKey(kit.id))
+              _OfflineLine(syncedAt: shared.syncedAt),
             // A filter hides the banner (825:4879).
             if (attentionTotal > 0 && !filtered)
               Padding(
@@ -376,7 +419,7 @@ class _PharmacyInventoryScreenState
                   title: _attentionTitle(attentionTotal),
                   text:
                       '${KitStatusLine.text(summary)}. '
-                      '${checkedAgoLabel(kit.checkedAt, now)}',
+                      '${_bannerNote(kit, shared, now)}',
                   showArrow: true,
                 ),
               ),
@@ -739,6 +782,45 @@ class _KitNavBar extends StatelessWidget {
               const SizedBox(width: 44),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// «Нет сети · показываем данные на 14:20» (1696:25752) above the banner of
+/// a shared kit.
+class _OfflineLine extends StatelessWidget {
+  const _OfflineLine({required this.syncedAt});
+
+  final DateTime? syncedAt;
+
+  @override
+  Widget build(BuildContext context) {
+    final at = syncedAt;
+    final now = DateTime.now();
+    String two(int value) => value.toString().padLeft(2, '0');
+    final today =
+        at != null && DateUtils.isSameDay(at, now);
+    final when = at == null
+        ? null
+        : today
+        ? '${two(at.hour)}:${two(at.minute)}'
+        : cloudSavedLabel(at, now);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(28, 8, 28, 28),
+      child: Row(
+        children: [
+          const DesignIcon('status-empty-16', size: 14),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              when == null ? 'Нет сети' : 'Нет сети · показываем данные на $when',
+              style: AppTypography.caption.copyWith(
+                color: context.palette.textSecondary,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

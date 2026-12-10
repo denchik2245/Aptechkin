@@ -1,12 +1,16 @@
 import 'dart:async';
 
 import 'package:aptechka/app/router.dart';
+import 'package:aptechka/app/routes.dart';
 import 'package:aptechka/core/platform/push_bridge.dart';
 import 'package:aptechka/core/theme/app_theme.dart';
+import 'package:aptechka/core/ui/app_toast.dart';
 import 'package:aptechka/core/widgets/frame_meter.dart';
 import 'package:aptechka/features/accounts/application/cloud_account_controller.dart';
 import 'package:aptechka/features/accounts/application/cloud_sync_controller.dart';
+import 'package:aptechka/features/accounts/application/shared_kits_controller.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
+import 'package:aptechka/features/inventory/application/package_photos.dart';
 import 'package:aptechka/features/reminders/data/system_notifications.dart';
 import 'package:aptechka/features/reminders/data/web_push.dart';
 import 'package:flutter/foundation.dart';
@@ -47,17 +51,66 @@ class AptechkaApp extends StatelessWidget {
   }
 }
 
-/// Keeps the account's kits in sync whichever screen is open: the sync
-/// runs while someone listens to it.
-class _CloudSyncKeeper extends ConsumerWidget {
+/// Keeps the account's kits, the shared ones and the photos in sync
+/// whichever screen is open: the sync runs while someone listens to it.
+/// Tells about what happened to the shared kits meanwhile.
+class _CloudSyncKeeper extends ConsumerStatefulWidget {
   const _CloudSyncKeeper({required this.child});
 
   final Widget child;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_CloudSyncKeeper> createState() => _CloudSyncKeeperState();
+}
+
+class _CloudSyncKeeperState extends ConsumerState<_CloudSyncKeeper> {
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    // Other people may have changed a shared kit while the app was away.
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        if (ref.read(sharedKitsProvider).accountId != null) {
+          ref.read(sharedKitsProvider.notifier).sync();
+        }
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     ref.listen(cloudSyncProvider, (_, _) {});
-    return child;
+    ref.listen(photoSyncProvider, (_, _) {});
+    ref.listen(sharedKitsProvider, (before, now) {
+      // «Доступ к аптечке закрыт» (837:9717).
+      final closed = now.closed.firstOrNull;
+      if (closed != null && before?.closed.firstOrNull?.id != closed.id) {
+        appRouter.go(AppRoutes.kitClosed(closed.id));
+      }
+      // «Изменение без сети» (1696:25758). A toast with «Отменить» stays.
+      if (now.waitsForNetwork && !(before?.waitsForNetwork ?? false)) {
+        // The keeper is above the navigator: the toast needs its overlay.
+        final overlay =
+            appRouter.routerDelegate.navigatorKey.currentState?.overlay;
+        if (overlay != null && !appToastShown) {
+          showAppToast(
+            overlay.context,
+            'Сохранено. Отправим участникам, когда появится связь',
+            actionLabel: 'ОК',
+            onAction: () {},
+          );
+        }
+      }
+    });
+    return widget.child;
   }
 }
 

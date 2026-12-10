@@ -163,6 +163,8 @@ def handler_for(service: AuthService, port: int, extra_origins=(), *, secure_coo
                 self._response(200, service.csrf(self._token()))
             elif parsed.path == '/api/cloud':
                 self._response(200, service.cloud_get(self._token()))
+            elif parsed.path == '/api/kits':
+                self._response(200, service.kits.list(self._token()))
             elif parsed.path == '/api/push/key':
                 self._response(200, push.public_key())
             elif parsed.path == '/api/auth/yandex/callback':
@@ -187,8 +189,11 @@ def handler_for(service: AuthService, port: int, extra_origins=(), *, secure_coo
                     raise ApiError(415, 'json_required')
                 path = urlparse(self.path).path
                 length = int(self.headers.get('Content-Length', '0'))
-                # Kits with every package, course and intake fit in a few hundred KB.
-                limit = 8 * 1024 * 1024 if path == '/api/cloud/save' else 131072
+                # Kits with every package, course and intake fit in a few hundred KB;
+                # a photo is at most 1.5 MB (2 MB in base64).
+                limits = {'/api/cloud/save': 8 * 1024 * 1024, '/api/kits/save': 4 * 1024 * 1024,
+                          '/api/kits/share': 4 * 1024 * 1024, '/api/photos/upload': 2200 * 1024}
+                limit = limits.get(path, 131072)
                 if not 0 < length <= limit:
                     raise ApiError(413, 'invalid_body_size')
                 body = json.loads(self.rfile.read(length))
@@ -205,7 +210,8 @@ def handler_for(service: AuthService, port: int, extra_origins=(), *, secure_coo
 
         def _post(self, path, body, origin):
             token = self._token()
-            protected = (path.startswith(('/api/account', '/api/cloud')) or path == '/api/auth/logout'
+            protected = (path.startswith(('/api/account', '/api/cloud', '/api/kits', '/api/photos'))
+                         or path in ('/api/auth/logout', '/api/invites/accept')
                          or body.get('purpose') in ('link', 'reauth', 'consent'))
             if protected:
                 service.require_csrf(token, self.headers.get('X-CSRF-Token', ''))
@@ -237,6 +243,8 @@ def handler_for(service: AuthService, port: int, extra_origins=(), *, secure_coo
                 self._response(200, push.unregister(body.get('deviceId'), body.get('secret')))
             elif path == '/api/cloud/save':
                 self._response(200, service.cloud_save(token, body.get('baseRevision'), body.get('data')))
+            elif path.startswith(('/api/kits', '/api/invites', '/api/photos')):
+                self._response(200, self._kits(path, body, token))
             elif path == '/api/account/name':
                 self._response(200, service.rename(token, body.get('name')))
             elif path == '/api/account/consent/revoke':
@@ -258,6 +266,29 @@ def handler_for(service: AuthService, port: int, extra_origins=(), *, secure_coo
                 raise ApiError(423, 'health_data_processing_not_enabled')
             else:
                 raise ApiError(404, 'not_found')
+
+        def _kits(self, path, body, token):
+            kits = service.kits
+            kit = body.get('kitId')
+            routes = {
+                '/api/kits/share': lambda: kits.share(token, kit, body.get('data')),
+                '/api/kits/save': lambda: kits.save(token, kit, body.get('baseRevision'), body.get('data')),
+                '/api/kits/delete': lambda: kits.delete(token, kit),
+                '/api/kits/leave': lambda: kits.leave(token, kit),
+                '/api/kits/invite': lambda: kits.invite(token, kit, body.get('role')),
+                '/api/kits/invite/revoke': lambda: kits.revoke_invite(token, kit, body.get('inviteId')),
+                '/api/kits/member': lambda: kits.set_role(token, kit, body.get('accountId'), body.get('role')),
+                '/api/kits/member/remove': lambda: kits.remove_member(token, kit, body.get('accountId')),
+                '/api/invites/preview': lambda: kits.preview(body.get('token'), token),
+                '/api/invites/accept': lambda: kits.accept(token, body.get('token')),
+                '/api/invites/decline': lambda: kits.decline(body.get('token')),
+                '/api/photos/upload': lambda: kits.upload_photo(token, body.get('id'), body.get('contentType'), body.get('data')),
+                '/api/photos/get': lambda: kits.photo(token, body.get('id')),
+                '/api/photos/delete': lambda: kits.delete_photo(token, body.get('id')),
+            }
+            if path not in routes:
+                raise ApiError(404, 'not_found')
+            return routes[path]()
 
     return Handler
 
@@ -285,6 +316,7 @@ def _push_loop(push: PushService, lock, stop: threading.Event):
             if rounds % 240 == 0:
                 with lock:
                     push.cleanup()
+                    push.auth.kits.collect_photos()
         except Exception as error:  # the loop must survive anything
             print(f'Push sender: {type(error).__name__}', flush=True)
 

@@ -13,12 +13,18 @@ class PackageHero extends StatelessWidget {
     required this.package,
     required this.expiry,
     this.dimmed = false,
+    this.canEdit = false,
+    this.shared = false,
     super.key,
   });
 
   final Medicine package;
   final PackageExpiry expiry;
   final bool dimmed;
+
+  /// The photo can be added, replaced and deleted; [shared] — by members too.
+  final bool canEdit;
+  final bool shared;
 
   @override
   Widget build(BuildContext context) {
@@ -51,6 +57,8 @@ class PackageHero extends StatelessWidget {
                 width: 131,
                 height: 192,
                 expandable: true,
+                canEdit: canEdit,
+                shared: shared,
               ),
             ),
             const SizedBox(width: 16),

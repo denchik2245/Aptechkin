@@ -1,6 +1,7 @@
 import 'package:aptechka/core/design/design.dart';
 import 'package:aptechka/core/ui/app_alert.dart';
 import 'package:aptechka/core/ui/app_toast.dart';
+import 'package:aptechka/features/accounts/application/shared_kits_controller.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
 import 'package:aptechka/core/ui/app_button.dart';
 import 'package:aptechka/core/ui/app_sheet.dart';
@@ -15,6 +16,7 @@ import 'package:aptechka/features/inventory/domain/kit_icon.dart';
 import 'package:aptechka/features/inventory/domain/kit_operations.dart';
 import 'package:aptechka/features/inventory/domain/pharmacy.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 typedef KitDraft = ({String name, KitIcon icon});
 
@@ -574,6 +576,16 @@ class _MoveTargetState extends State<_MoveTarget> {
   }
 }
 
+/// The server hears that a shared kit is deleted or left once «Отменить»
+/// is gone; until then the sync does not bring the kit back.
+Future<void> _markLeaving(BuildContext context, Pharmacy kit) async {
+  if (!kit.inSharedCloud) return;
+  await ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(sharedKitsProvider.notifier).markLeaving(kit.id);
+}
+
 /// Full deletion flow from «1 · Мои аптечки»: alert for an empty kit,
 /// the move-or-delete sheet otherwise, then a toast with «Отменить».
 /// Returns true when the kit was deleted.
@@ -590,7 +602,9 @@ Future<bool> deleteKitFlow(
     final confirmed = await showAppAlert(
       context: context,
       title: 'Удалить аптечку «${kit.name}»?',
-      message: 'В ней нет лекарств.',
+      message: kit.isShared
+          ? 'В ней нет лекарств. Участники потеряют к ней доступ.'
+          : 'В ней нет лекарств.',
       confirmLabel: 'Удалить',
     );
     if (!confirmed) return false;
@@ -607,6 +621,8 @@ Future<bool> deleteKitFlow(
       if (!context.mounted) return false;
     }
   }
+  if (!context.mounted) return false;
+  await _markLeaving(context, kit);
   final snapshot = await controller.deletePharmacy(kit.id, moveTo: moveTo);
   if (!context.mounted) return true;
   final medicines = russianCount(count, 'лекарство', 'лекарства', 'лекарств');
@@ -644,6 +660,7 @@ Future<bool> leaveKitFlow(
     confirmLabel: 'Выйти',
   );
   if (!confirmed || !context.mounted) return false;
+  await _markLeaving(context, kit);
   final snapshot = await controller.leavePharmacy(kit.id);
   if (!context.mounted) return true;
   showAppToast(

@@ -34,6 +34,15 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Invitations to a shared kit. Android opens them in the app once
+                 https://aptechkin-app.ru/.well-known/assetlinks.json names the
+                 signing key (docs/launch.md); before that, in the browser. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="aptechkin-app.ru" android:pathPrefix="/invite"/>
+            </intent-filter>
         </activity>
         <!-- flutter_local_notifications: scheduled pushes, their buttons
              («Принял», «Отложить»), and the schedule after a reboot. -->

@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:aptechka/features/accounts/data/session_store.dart';
 import 'package:aptechka/features/accounts/domain/account_errors.dart';
 import 'package:aptechka/features/accounts/domain/cloud_account.dart';
+import 'package:aptechka/features/accounts/domain/shared_kit.dart';
 import 'package:http/http.dart' as http;
 
 /// Client of the account server (`server/`, contract in `server/README.md`).
@@ -85,8 +86,7 @@ class AccountApi {
       final account = CloudAccount.fromServer(await _get('account'));
       if (cookieSession && stored == null) {
         // After a page reload: the cookie is there, the CSRF token is not.
-        final csrf = await _get('account/csrf');
-        await sessions.write(StoredSession(csrf: csrf['csrfToken'] as String));
+        await _renewCsrf();
       }
       return account;
     } on AccountApiException catch (error) {
@@ -140,6 +140,126 @@ class AccountApi {
     return CloudSnapshot.fromServer({...body, 'data': data});
   }
 
+  // ---- «Общий доступ» (server/kits.py) ----
+
+  /// The shared kits the account owns or takes part in.
+  Future<List<SharedKitSnapshot>> loadSharedKits() async {
+    final body = await _get('kits');
+    return [
+      for (final item in (body['kits'] as List? ?? const []))
+        SharedKitSnapshot.fromServer(Map<String, Object?>.from(item as Map)),
+    ];
+  }
+
+  /// Makes the account's kit shared ([data] — `{"pharmacy", "medicines"}`).
+  Future<SharedKitSnapshot> shareKit(
+    String kitId,
+    Map<String, Object?> data,
+  ) async => SharedKitSnapshot.fromServer(
+    await _post('kits/share', {'kitId': kitId, 'data': data}),
+  );
+
+  /// Saves [data] over [baseRevision]; `revision_conflict` — merge first.
+  Future<int> saveSharedKit(
+    String kitId,
+    int baseRevision,
+    Map<String, Object?> data,
+  ) async {
+    final body = await _post('kits/save', {
+      'kitId': kitId,
+      'baseRevision': baseRevision,
+      'data': data,
+    });
+    return body['revision']! as int;
+  }
+
+  Future<void> deleteSharedKit(String kitId) =>
+      _post('kits/delete', {'kitId': kitId});
+
+  Future<void> leaveSharedKit(String kitId) =>
+      _post('kits/leave', {'kitId': kitId});
+
+  Future<KitInvite> invite(String kitId, KitRole role) async =>
+      KitInvite.fromServer(
+        await _post('kits/invite', {'kitId': kitId, 'role': role.name}),
+      );
+
+  Future<SharedKitSnapshot> revokeInvite(String kitId, String inviteId) async =>
+      SharedKitSnapshot.fromServer(
+        await _post('kits/invite/revoke', {
+          'kitId': kitId,
+          'inviteId': inviteId,
+        }),
+      );
+
+  Future<SharedKitSnapshot> setMemberRole(
+    String kitId,
+    String accountId,
+    KitRole role,
+  ) async => SharedKitSnapshot.fromServer(
+    await _post('kits/member', {
+      'kitId': kitId,
+      'accountId': accountId,
+      'role': role.name,
+    }),
+  );
+
+  Future<SharedKitSnapshot> removeMember(
+    String kitId,
+    String accountId,
+  ) async => SharedKitSnapshot.fromServer(
+    await _post('kits/member/remove', {
+      'kitId': kitId,
+      'accountId': accountId,
+    }),
+  );
+
+  /// Works without a session: the link alone tells who invites and where.
+  Future<InvitePreview> previewInvite(String token) async =>
+      InvitePreview.fromServer(
+        await _post('invites/preview', {'token': token}, authorized: false),
+      );
+
+  Future<SharedKitSnapshot> acceptInvite(String token) async =>
+      SharedKitSnapshot.fromServer(
+        await _post('invites/accept', {'token': token}),
+      );
+
+  Future<void> declineInvite(String token) =>
+      _post('invites/decline', {'token': token}, authorized: false);
+
+  // ---- Photos of packages ----
+
+  Future<void> uploadPhoto(String id, List<int> bytes) => _post(
+    'photos/upload',
+    {'id': id, 'contentType': photoType(bytes), 'data': base64Encode(bytes)},
+  );
+
+  /// PNG and WebP by their signatures; everything else is sent as JPEG.
+  static String photoType(List<int> bytes) {
+    if (bytes.length > 4 && bytes[0] == 0x89 && bytes[1] == 0x50) {
+      return 'image/png';
+    }
+    if (bytes.length > 12 &&
+        String.fromCharCodes(bytes.sublist(8, 12)) == 'WEBP') {
+      return 'image/webp';
+    }
+    return 'image/jpeg';
+  }
+
+  /// `null` — the server has no such photo or it is not shared with us.
+  Future<List<int>?> downloadPhoto(String id) async {
+    try {
+      final body = await _post('photos/get', {'id': id});
+      return base64Decode(body['data']! as String);
+    } on AccountApiException catch (error) {
+      if (error.code == 'photo_not_found') return null;
+      rethrow;
+    }
+  }
+
+  Future<void> deletePhoto(String id) => _post('photos/delete', {'id': id});
+
   /// Forgets the session without asking the server (it is already gone).
   Future<void> forgetSession() => sessions.clear();
 
@@ -155,7 +275,40 @@ class AccountApi {
     Map<String, Object?> body, {
     bool authorized = true,
   }) async {
-    final stored = authorized ? await sessions.read() : null;
+    if (!authorized) return _postOnce(path, body, null);
+    var stored = await sessions.read();
+    if (cookieSession && stored == null) {
+      await _renewCsrf();
+      stored = await sessions.read();
+    }
+    try {
+      return await _postOnce(path, body, stored);
+    } on AccountApiException catch (error) {
+      if (!cookieSession || error.code != 'csrf_failed') rethrow;
+      // Another tab of the app renewed the token.
+      await _renewCsrf();
+      return _postOnce(path, body, await sessions.read());
+    }
+  }
+
+  Future<void>? _renewing;
+
+  /// A browser page after a reload has the session cookie but no CSRF
+  /// token. Every new token cancels the previous one, so one at a time.
+  Future<void> _renewCsrf() => _renewing ??= () async {
+    try {
+      final body = await _get('account/csrf');
+      await sessions.write(StoredSession(csrf: body['csrfToken'] as String));
+    } finally {
+      _renewing = null;
+    }
+  }();
+
+  Future<Map<String, Object?>> _postOnce(
+    String path,
+    Map<String, Object?> body,
+    StoredSession? stored,
+  ) {
     return _send(
       () => client.post(
         baseUri.resolve(path),

@@ -9,6 +9,8 @@ import 'package:aptechka/core/ui/stock_control.dart';
 import 'package:aptechka/core/ui/swipe_reveal.dart';
 import 'package:aptechka/core/utils/drug_text.dart';
 import 'package:aptechka/core/widgets/async_value_view.dart';
+import 'package:aptechka/features/accounts/application/shared_kits_controller.dart';
+import 'package:aptechka/features/accounts/domain/shared_kit_labels.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
 import 'package:aptechka/features/inventory/domain/app_state.dart';
 import 'package:aptechka/features/inventory/domain/bound_code.dart';
@@ -314,7 +316,15 @@ class _PackageDetailScreenState extends ConsumerState<PackageDetailScreen> {
     );
     final others = otherPackages(state, package);
     final specs = packageSpecs(package);
-    final meta = packageMetaLine(package, now);
+    final shared = ref.watch(sharedKitsProvider);
+    final change = lastChangeOf(shared.kits[package.pharmacyId], package.id);
+    // «… изменила вчера в 18:40» (1718:26015).
+    final meta = [
+      ?packageMetaLine(package, now),
+      if (change != null && change.byId != shared.accountId)
+        'последнее изменение — ${changeAuthor(change, shared.accountId)}, '
+            '${changeTime(change.at, now)}',
+    ].join(' · ');
     final usage = package.usage?.trim();
     final note = package.notes?.trim();
     const gap = SizedBox(height: 16);
@@ -381,6 +391,9 @@ class _PackageDetailScreenState extends ConsumerState<PackageDetailScreen> {
                 warningDays: settings.expiryWarningDays,
               ),
               dimmed: isUsedUp(package),
+              canEdit: canEdit,
+              shared:
+                  state.kitById(package.pharmacyId)?.isShared ?? false,
             ),
             gap,
             PackageFacts(
@@ -533,7 +546,7 @@ class _PackageDetailScreenState extends ConsumerState<PackageDetailScreen> {
               gap,
               SpecsCard(title: 'Характеристики', rows: specs),
             ],
-            if (meta != null) ...[
+            if (meta.isNotEmpty) ...[
               gap,
               Text(
                 meta,
@@ -557,7 +570,16 @@ class _PackageDetailScreenState extends ConsumerState<PackageDetailScreen> {
   );
 
   Widget _stock(Medicine package, DateTime now, {required bool canEdit}) {
-    final caption = stockCaption(package, now);
+    final shared = ref.read(sharedKitsProvider);
+    // «Ольга списала 2 шт. вчера» (1718:26015).
+    final caption =
+        writeOffNote(
+          shared.kits[package.pharmacyId],
+          package.id,
+          shared.accountId,
+          now,
+        ) ??
+        stockCaption(package, now);
     switch (stockKindOf(package)) {
       case StockKind.off:
         return const StockOffCard();

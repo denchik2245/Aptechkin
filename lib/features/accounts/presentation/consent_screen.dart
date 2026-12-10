@@ -10,6 +10,7 @@ import 'package:aptechka/core/ui/app_toast.dart';
 import 'package:aptechka/core/ui/form_section.dart';
 import 'package:aptechka/core/ui/settings_list.dart';
 import 'package:aptechka/features/accounts/application/cloud_account_controller.dart';
+import 'package:aptechka/features/accounts/data/sign_in_return.dart';
 import 'package:aptechka/features/accounts/domain/account_errors.dart';
 import 'package:aptechka/features/accounts/domain/cloud_account.dart';
 import 'package:aptechka/features/accounts/presentation/account_screen.dart';
@@ -74,6 +75,9 @@ class _ConsentScreenState extends ConsumerState<ConsentScreen> {
     );
     if (!done || !mounted) return;
     showAppToast(context, 'Согласие подписано');
+    final target = await SignInReturn.take();
+    if (!mounted) return;
+    if (target != null) return openAfterSignIn(context, target);
     context.pushReplacement(AppRoutes.settingsSaveKits);
   }
 
@@ -115,8 +119,9 @@ class _ConsentScreenState extends ConsumerState<ConsentScreen> {
               ? 'Обновилось согласие'
               : 'Согласие на хранение в облаке',
           text: account != null && account.consentSigned
-              ? 'Мы изменили текст согласия. Пока вы его не подпишете, '
-                    'аптечки сохраняются только ${onThisDevice()}.'
+              ? 'Добавили фото упаковок и общие аптечки. Общую аптечку увидят '
+                    'только те, кого вы пригласите. Пока вы не подпишете новый '
+                    'текст, аптечки сохраняются только ${onThisDevice()}.'
               : 'Названия лекарств и история приёма могут говорить о '
                     'здоровье. По закону хранить их на сервере можно только с '
                     'вашего письменного согласия — его подписывают кодом из '
@@ -125,15 +130,16 @@ class _ConsentScreenState extends ConsumerState<ConsentScreen> {
         SettingsSection(
           title: 'Что будет в облаке',
           footnote:
-              'Сервер в России, данные видите только вы. Отозвать согласие '
-              'можно в «Аккаунте» — копия в облаке сразу удалится, на '
-              'телефоне всё останется.',
+              'Сервер в России. Данные видите только вы, а общую аптечку — ещё '
+              'и те, кого вы пригласите. Отозвать согласие можно в «Аккаунте»: '
+              'копия в облаке сразу удалится, ваши аптечки останутся на '
+              'телефоне.',
           child: SettingsGroup(
             children: [
               for (final (title, text) in const [
                 (
                   'Аптечки и лекарства',
-                  'Названия, сроки, остатки, места, заметки',
+                  'Названия, сроки, остатки, места, заметки, фото',
                 ),
                 ('Курсы лечения', 'Расписания и отметки о приёме'),
                 ('Список покупок', 'Что пора купить'),

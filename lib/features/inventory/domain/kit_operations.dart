@@ -150,14 +150,15 @@ extension KitOperations on AppState {
 /// N дней / недель / месяцев назад, больше года назад.
 String checkedAgoLabel(DateTime? checkedAt, DateTime now) {
   if (checkedAt == null) return 'Ещё не проверяли';
-  return 'Проверено ${_agoLabel(checkedAt, now)}';
+  return 'Проверено ${agoLabel(checkedAt, now)}';
 }
 
 /// «Создана сегодня» on the card of an empty kit (1398:18424).
 String createdAgoLabel(DateTime createdAt, DateTime now) =>
-    'Создана ${_agoLabel(createdAt, now)}';
+    'Создана ${agoLabel(createdAt, now)}';
 
-String _agoLabel(DateTime date, DateTime now) {
+/// «сегодня», «вчера», «3 дня назад», «2 недели назад».
+String agoLabel(DateTime date, DateTime now) {
   final today = DateTime(now.year, now.month, now.day);
   final day = DateTime(date.year, date.month, date.day);
   final days = today.difference(day).inDays;

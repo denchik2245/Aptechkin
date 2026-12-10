@@ -8,11 +8,14 @@ import 'package:aptechka/core/ui/app_toast.dart';
 import 'package:aptechka/core/ui/form_section.dart';
 import 'package:aptechka/core/ui/settings_list.dart';
 import 'package:aptechka/core/ui/status_banner.dart';
+import 'package:aptechka/core/utils/russian_count.dart';
 import 'package:aptechka/features/accounts/application/cloud_account_controller.dart';
 import 'package:aptechka/features/accounts/application/cloud_sync_controller.dart';
+import 'package:aptechka/features/accounts/application/shared_kits_controller.dart';
 import 'package:aptechka/features/accounts/domain/account_errors.dart';
 import 'package:aptechka/features/accounts/domain/cloud_account.dart';
 import 'package:aptechka/features/accounts/domain/cloud_sync_status.dart';
+import 'package:aptechka/features/accounts/domain/shared_kit.dart';
 import 'package:aptechka/features/accounts/presentation/sign_in_screen.dart';
 import 'package:aptechka/features/settings/presentation/settings_page.dart';
 import 'package:flutter/material.dart';
@@ -107,7 +110,10 @@ class AccountScreen extends ConsumerWidget {
   Future<void> _signOut(BuildContext context, WidgetRef ref) async {
     final sync = ref.read(cloudSyncProvider);
     final cloud = sync.enabled && sync.hasKits;
-    final unsaved = sync.pending || sync.phase == CloudSyncPhase.failed;
+    final unsaved =
+        sync.pending ||
+        sync.phase == CloudSyncPhase.failed ||
+        ref.read(sharedKitsProvider).pending.isNotEmpty;
     final confirmed = await showAppSheet<bool>(
       context: context,
       title: 'Выйти из аккаунта?',
@@ -159,7 +165,8 @@ class AccountScreen extends ConsumerWidget {
       title: 'Отозвать согласие?',
       subtitle:
           'Удалим аптечки из облака. На этом телефоне всё останется, а на '
-          'других устройствах они больше не будут обновляться.',
+          'других устройствах они больше не будут обновляться. Общие аптечки '
+          'пропадут у участников, а чужие — у вас.',
       builder: (sheetContext) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -199,8 +206,8 @@ class AccountScreen extends ConsumerWidget {
 /// «Отмена». A sign-in older than ten minutes is confirmed with a code
 /// from the letter (sheet, not drawn).
 ///
-/// The «Вы владелец общей аптечки» banner (1160:25454) waits for shared
-/// kits in the cloud.
+/// «Вы владелец общей аптечки» (1160:25454) is without «Передать владение»:
+/// handing a kit over is not drawn.
 class DeleteAccountScreen extends ConsumerStatefulWidget {
   const DeleteAccountScreen({super.key});
 
@@ -270,6 +277,10 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final account = ref.watch(accountProvider).asData?.value.account;
+    final owned = [
+      for (final kit in ref.watch(sharedKitsProvider).kits.values)
+        if (kit.role == KitRole.owner && kit.members.isNotEmpty) kit,
+    ];
     return SettingsPage(
       title: 'Удаление аккаунта',
       children: [
@@ -279,6 +290,16 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
               'Удалим аккаунт и всё, что в облаке: аптечки, курсы и историю '
               'приёма. Отменить это нельзя.',
         ),
+        for (final kit in owned)
+          StatusBanner(
+            tone: StatusBannerTone.warning,
+            title:
+                'Вы владелец общей аптечки '
+                '«${(kit.data['pharmacy']! as Map)['name']}»',
+            text:
+                'В ней ещё ${russianCount(kit.members.length, 'участник', 'участника', 'участников')}. '
+                'Аптечка удалится и у них.',
+          ),
         SettingsSection(
           footnote: account?.email == null
               ? 'Для подтверждения попросим ещё раз войти через Яндекс ID.'

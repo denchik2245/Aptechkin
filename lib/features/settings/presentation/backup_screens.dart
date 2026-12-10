@@ -161,7 +161,7 @@ class BackupScreen extends ConsumerWidget {
         SettingsSection(
           footnote:
               'В копии: аптечки, упаковки, курсы, история приёма и '
-              'настройки. Файл не зашифрован.',
+              'настройки. Фото упаковок в файл не входят. Файл не зашифрован.',
           child: SettingsGroup(
             children: [
               SettingsRow(

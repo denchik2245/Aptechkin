@@ -21,7 +21,9 @@ void showAppToast(
   double bottomOffset = kToastAboveTabBar,
 }) {
   hideAppToast();
-  final overlay = Overlay.of(context, rootOverlay: true);
+  final overlay = context is StatefulElement && context.state is OverlayState
+      ? context.state as OverlayState
+      : Overlay.of(context, rootOverlay: true);
   final entry = OverlayEntry(
     builder: (overlayContext) {
       final inset = MediaQuery.viewPaddingOf(overlayContext).bottom;
@@ -63,6 +65,9 @@ void showAppToast(
 /// so there is time to read it and reach the button.
 Duration toastDuration({required bool hasAction}) =>
     Duration(seconds: hasAction ? 8 : 4);
+
+/// A toast is on the screen now.
+bool get appToastShown => _current != null;
 
 void hideAppToast() {
   _timer?.cancel();

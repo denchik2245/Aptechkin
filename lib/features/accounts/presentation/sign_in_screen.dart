@@ -10,6 +10,7 @@ import 'package:aptechka/core/ui/app_toast.dart';
 import 'package:aptechka/core/ui/form_section.dart';
 import 'package:aptechka/core/ui/settings_list.dart';
 import 'package:aptechka/features/accounts/application/cloud_account_controller.dart';
+import 'package:aptechka/features/accounts/data/sign_in_return.dart';
 import 'package:aptechka/features/accounts/domain/account_errors.dart';
 import 'package:aptechka/features/accounts/domain/cloud_account.dart';
 import 'package:aptechka/features/accounts/presentation/account_screen.dart';
@@ -62,8 +63,11 @@ class SignInScreen extends ConsumerWidget {
           children: [
             for (final (icon, title, text) in const [
               ('check', 'Ничего не пропадёт', 'При смене или потере телефона'),
-              // Figma has «Общие аптечки с семьёй» here: it returns with
-              // shared access (2026-12-08, not promised before it works).
+              (
+                'family',
+                'Общие аптечки с семьёй',
+                'Изменения видят все участники',
+              ),
               (
                 'lock',
                 'Лечение остаётся личным',
@@ -96,7 +100,10 @@ class SignInScreen extends ConsumerWidget {
             Center(
               child: AppTextButton(
                 label: 'Пока без аккаунта',
-                onPressed: () => context.pop(),
+                onPressed: () {
+                  SignInReturn.clear();
+                  context.pop();
+                },
               ),
             ),
             const SizedBox(height: 8),
@@ -151,6 +158,18 @@ class LegalNote extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Opens [target] over its tab: «Общий доступ» over the kit, an invitation
+/// by itself.
+void openAfterSignIn(BuildContext context, String target) {
+  final router = GoRouter.of(context);
+  if (target.startsWith(AppRoutes.invitationRoot)) {
+    router.go(target);
+    return;
+  }
+  router.go(AppRoutes.inventory);
+  router.push(target);
 }
 
 /// «Войти по почте» — not drawn in Figma: the address, then the six-digit
@@ -215,6 +234,14 @@ class _EmailSignInScreenState extends ConsumerState<EmailSignInScreen> {
       () => ref.read(accountProvider.notifier).verify(challenge, _code.text),
     );
     if (!done || !mounted) return;
+    // Back to the invitation or «Общий доступ» that asked to sign in; with
+    // the consent still ahead it waits for that.
+    final signedIn = ref.read(accountProvider).asData?.value.account;
+    if (signedIn?.needsConsent != true) {
+      final target = await SignInReturn.take();
+      if (!mounted) return;
+      if (target != null) return openAfterSignIn(context, target);
+    }
     context.go(AppRoutes.settings);
     // «После входа выберете, какие аптечки сохранить» (1160:24930) — once
     // the health-data consent is signed. No toast over those screens:

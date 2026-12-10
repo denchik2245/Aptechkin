@@ -52,6 +52,10 @@ class Pharmacy {
 
   bool get isOwn => ownerLabel == 'Вы';
 
+  /// The server keeps the kit as a shared one («Общий доступ»). The demo
+  /// kits of old versions are marked shared but have no owner account.
+  bool get inSharedCloud => isShared && ownerAccountId != null;
+
   /// Second line of the «kit card»: «Общая · владелец Ольга»,
   /// «Только просмотр · владелец Сергей», «Общая · вы владелец». A private
   /// own kit has none.

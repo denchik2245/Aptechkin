@@ -22,6 +22,17 @@ class FakeAccountServer {
   int revision = 0;
   Map<String, Object?>? data;
   int saves = 0;
+
+  /// Shared kits as `GET /api/kits` returns them to the account `a1`.
+  final kits = <String, Map<String, Object?>>{};
+
+  /// The invitation `token-invite` (`POST /api/invites/preview`).
+  Map<String, Object?>? invitation;
+
+  /// What accepting it adds to [kits].
+  Map<String, Object?>? invitedKit;
+  final photos = <String, String>{};
+  int kitSaves = 0;
   final calls = <String>[];
   final headers = <String, Map<String, String>>{};
 
@@ -141,11 +152,15 @@ class FakeAccountServer {
         return json({'signedOut': true});
       case 'cloud':
         if (!sessionValid) return error('session_expired', 401);
-        if (!cloudEnabled) return error('health_data_processing_not_enabled', 423);
+        if (!cloudEnabled) {
+          return error('health_data_processing_not_enabled', 423);
+        }
         return json({'revision': revision, 'data': data, 'updatedAt': null});
       case 'cloud/save':
         if (!sessionValid) return error('session_expired', 401);
-        if (!cloudEnabled) return error('health_data_processing_not_enabled', 423);
+        if (!cloudEnabled) {
+          return error('health_data_processing_not_enabled', 423);
+        }
         if (body['baseRevision'] != revision) {
           return error('revision_conflict', 409);
         }
@@ -153,6 +168,89 @@ class FakeAccountServer {
         saves++;
         data = Map<String, Object?>.from(body['data']! as Map);
         return json({'revision': revision, 'updatedAt': 1764930000});
+      case 'kits':
+        if (!cloudEnabled) {
+          return error('health_data_processing_not_enabled', 423);
+        }
+        return json({'accountId': 'a1', 'kits': kits.values.toList()});
+      case 'kits/share':
+        final id = body['kitId']! as String;
+        kits[id] ??= sharedKit(
+          id: id,
+          role: 'owner',
+          owner: 'a1',
+          ownerName: name,
+          data: Map<String, Object?>.from(body['data']! as Map),
+        )..['invites'] = <Object?>[];
+        return json(kits[id]!);
+      case 'kits/save':
+        final kit = kits[body['kitId']];
+        if (kit == null) return error('kit_not_found', 404);
+        if (kit['role'] == 'view') return error('not_allowed', 403);
+        if (body['baseRevision'] != kit['revision']) {
+          return error('revision_conflict', 409);
+        }
+        kitSaves++;
+        kit['revision'] = (kit['revision']! as int) + 1;
+        kit['data'] = body['data'];
+        return json({'revision': kit['revision']});
+      case 'kits/invite':
+        final invite = {
+          'id': 'i1',
+          'role': body['role'],
+          'expiresAt':
+              DateTime.now()
+                  .add(const Duration(days: 7))
+                  .millisecondsSinceEpoch ~/
+              1000,
+        };
+        (kits[body['kitId']]!['invites']! as List).add(invite);
+        return json({...invite, 'token': 'token-invite'});
+      case 'kits/invite/revoke':
+        (kits[body['kitId']]!['invites']! as List).clear();
+        return json(kits[body['kitId']]!);
+      case 'kits/member':
+        for (final person in kits[body['kitId']]!['members']! as List) {
+          if ((person as Map)['id'] == body['accountId']) {
+            person['role'] = body['role'];
+          }
+        }
+        return json(kits[body['kitId']]!);
+      case 'kits/member/remove':
+        (kits[body['kitId']]!['members']! as List).removeWhere(
+          (person) => (person as Map)['id'] == body['accountId'],
+        );
+        return json(kits[body['kitId']]!);
+      case 'kits/delete' || 'kits/leave':
+        if (kits.remove(body['kitId']) == null) {
+          return error('kit_not_found', 404);
+        }
+        return json({'ok': true});
+      case 'invites/preview':
+        return invitation == null
+            ? error('invite_not_found', 404)
+            : json(invitation!);
+      case 'invites/accept':
+        if (!cloudEnabled) {
+          return error('health_data_processing_not_enabled', 423);
+        }
+        final kit = invitedKit!;
+        kits[kit['id']! as String] = kit;
+        return json(kit);
+      case 'invites/decline':
+        invitation!['status'] = 'declined';
+        return json({'declined': true});
+      case 'photos/upload':
+        photos[body['id']! as String] = body['data']! as String;
+        return json({'id': body['id']});
+      case 'photos/get':
+        final photo = photos[body['id']];
+        return photo == null
+            ? error('photo_not_found', 404)
+            : json({'id': body['id'], 'data': photo});
+      case 'photos/delete':
+        photos.remove(body['id']);
+        return json({'deleted': true});
       case 'account/delete':
         if (!sessionValid) return error('session_expired', 401);
         if (!fresh) return error('reauthentication_required', 401);
@@ -162,6 +260,27 @@ class FakeAccountServer {
     return error('not_found', 404);
   });
 }
+
+/// One shared kit in the form of `server/kits.py`.
+Map<String, Object?> sharedKit({
+  required String id,
+  required String role,
+  required String owner,
+  required String ownerName,
+  required Map<String, Object?> data,
+  List<Map<String, Object?>> members = const [],
+  List<Map<String, Object?>> changes = const [],
+}) => {
+  'id': id,
+  'role': role,
+  'revision': 1,
+  'data': data,
+  'updatedAt': 1764930000,
+  'updatedBy': null,
+  'owner': {'id': owner, 'name': ownerName, 'role': 'owner'},
+  'members': [...members],
+  'changes': [...changes],
+};
 
 AccountApi apiFor(
   FakeAccountServer server, {
