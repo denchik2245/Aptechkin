@@ -420,7 +420,6 @@ class _PharmacyInventoryScreenState
                   text:
                       '${KitStatusLine.text(summary)}. '
                       '${_bannerNote(kit, shared, now)}',
-                  showArrow: true,
                 ),
               ),
             SingleChildScrollView(

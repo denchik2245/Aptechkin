@@ -94,6 +94,13 @@ void main() {
       expect(searchDrugGroups(groups, '').isEmpty, isTrue);
     });
 
+    test('typo suggestions keep the requested dose and form', () {
+      final result = searchDrugGroups(groups, 'ибупрафен 200 таблетки');
+      expect(result.similar.first.entries.single.dosage, '200 мг');
+      expect(searchDrugGroups(groups, 'ибупрафен 999').isEmpty, isTrue);
+      expect(searchDrugGroups(groups, 'ибупрафен мазь').isEmpty, isTrue);
+    });
+
     test('titles and recent searches', () {
       final loratadine = searchDrugGroups(groups, 'лора').byName.single;
       expect(drugGroupTitle(loratadine), 'Лоратадин, 10 мг');

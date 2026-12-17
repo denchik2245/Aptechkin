@@ -216,7 +216,10 @@ DrugSearchResult searchDrugGroups(
   final similar = <({DrugCatalogGroup group, int distance})>[];
   for (final item in groups) {
     final distance = drugNameTypoDistance(item.name, name);
-    if (distance != null) similar.add((group: item.group, distance: distance));
+    if (distance == null) continue;
+    if (_narrow(item.group, query) case final group?) {
+      similar.add((group: group, distance: distance));
+    }
   }
   similar.sort((a, b) {
     final distance = a.distance.compareTo(b.distance);

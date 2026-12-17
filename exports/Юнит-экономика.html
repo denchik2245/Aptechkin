@@ -1,0 +1,56 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Аптечкин · Юнит-экономика</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1180px;padding:3vw;background:#eaeef7;color:#191931;font:16px/1.45 system-ui;font-variant-numeric:tabular-nums}h1,h2,p{margin:0 0 12px}h1{font-size:clamp(26px,4vw,48px);letter-spacing:-.04em}h2{font-size:21px}header{color:#075ecb;font-weight:700}main{display:grid;grid-template-columns:34% 1fr;gap:18px;margin:20px auto}section{background:white;border-radius:20px;padding:22px;min-width:0}label{display:flex;align-items:center;justify-content:space-between;font-size:14px;gap:6px;margin:9px 0}input,button{border:1px solid #d5daea;border-radius:9px;background:white;color:inherit;padding:8px;font:inherit}input{width:98px;text-align:right;font-weight:600}button,summary{cursor:pointer}button{margin:3px 4px 3px 0;padding:9px 12px}button:hover,button[aria-pressed=true]{color:white;background:#0669df}summary{font-weight:650;margin-top:16px}article{display:flex;flex-direction:column;gap:15px;min-width:0}.hero{background:#0567dc;color:white}.hero strong{display:block;font-size:clamp(28px,4vw,45px)}.pair{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;border-top:1px solid #dce3f2;padding:8px 0}.pair b{white-space:nowrap}small,footer{font-size:14px;color:#535970}a{color:#075ecb}#warning{color:#a72917}table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:right;padding:8px 2px;border-bottom:1px solid #dce3f2}td:first-child,th:first-child{text-align:left}.scroll{overflow:auto}#decision{background:#edf4fe;padding:12px;border-radius:12px;margin:12px 0 0}details p{font-size:15px;margin-top:10px}@media(max-width:800px){main{grid-template-columns:1fr}section{padding:16px}td,th{min-width:86px}}
+</style>
+<header>Аптечкин · Модель для защиты</header><h1>Сколько приносит установка?</h1>
+<p>Прогноз на пять лет для одной группы установок. Сравните цены при разных долях оплат. Реакцию пользователей на новые цены ещё предстоит проверить.</p>
+<div id="presets"></div>
+<main><section><h2>Параметры</h2><form id="inputs"></form><p id="warning" role="alert"></p>
+<small>Выбор сценария восстанавливает все его исходные параметры. Изменения действуют до закрытия страницы.</small></section>
+<article id="results" aria-live="polite"></article></main>
+<section><h2>Как устроен прогноз</h2><p>Мы считаем долю установок, которые привели к первой оплате за 90 дней. Одна семья платит один раз за группу. Приглашённые участники не считаются дополнительными покупателями. Цели по активации и возврату уже относятся ко всем установкам, их не нужно ещё раз умножать на конверсию.</p>
+<p>Каждому покупателю отведено пять лет с первой оплаты. Все установки рассматриваются как одна группа. Если привлекать людей постепенно, часть платежей придёт позже пятого календарного года проекта.</p>
+<details><summary>Продления, тарифы и расходы</summary>
+<p>Первая покупка даёт один оплаченный период. Для годового тарифа добавляем вероятность первого продления и ещё трёх последовательных продлений. Для месячного тарифа суммируем вероятность оплаты каждого из 60 месяцев с постоянным оттоком. Для бессрочного тарифа учитываем один платёж и заданный срок обслуживания. Переходов между тарифами нет.</p>
+<p>Из каждого платежа вычитаем комиссию и налог с полной цены. Сервер для платящих семей учитываем пропорционально сроку обслуживания. За основу взяли 120 ₽ за год из модели команды. Фактические комиссии, налоговый режим и стоимость нагрузки нужно подтвердить перед запуском. Постоянные расходы вводите без повторного учёта этого сервера.</p>
+<p>Суммы номинальные, без дисконтирования, возвратов, бонусных месяцев, изменения цен и отдельного тарифа для больших семей. Для оценки затрат укажите полную стоимость привлечения в среднем на установку, обслуживание бесплатных пользователей и постоянные расходы за пять лет. Нулевые значения по умолчанию означают, что расходы ещё не оценены.</p></details>
+<details><summary>Откуда взяты значения</summary><p>Исходные допущения команды — <a href="https://www.figma.com/design/tAZysbFzUOJg6xv4iN6YU7/Aptechkin?node-id=1243-16667">«Юнит экономика» в Figma</a>. Платящих пользователей пока моделируем. Для сравнения, <a href="https://www.revenuecat.com/blog/growth/subscription-app-trends-benchmarks-2026">RevenueCat, 2026</a> приводит для freemium медиану 2,1 % на 35-й день. У нас другое окно измерения и другой рынок. Проверка на бете нужна и для конверсии, и для распределения по тарифам.</p></details></section>
+<script>
+const $=id=>document.getElementById(id);
+const presets=[['Пессимистичный',1,25,18],['Базовый',2,35,12],['Оптимистичный',4,50,8],['Новые цены при 1,5 % оплат',1.5,35,12],['Прежние цены при 2 % оплат',2,35,12]];
+const fields=[
+['n','Установки',100000,1e9],['c','Оплатили за 90 дней, %',2],['r','Первое продление годовой подписки, %',35],['h','Отток за месяц, %',12],
+['cost','Привлечение на установку, ₽',0,1e6],['free','Затраты на одного бесплатного за 5 лет, ₽',0,1e6],['fixed','Постоянные затраты за 5 лет, ₽',0,1e10],
+['y','Год, ₽',2490,1e6],['m','Месяц, ₽',299,1e6],['z','Навсегда, ₽',5990,1e6],['l','Бессрочный доступ среди оплат, %',20],['a','Годовые среди подписок, %',65],['q','Следующие продления года, %',60],['f','Комиссия, %',13],['tax','Налог, %',6],['server','Сервер на семью в месяц, ₽',10,1e6],['months','Месяцы обслуживания бессрочного тарифа',36,60]];
+const controls=fields.map(([id,label,value,max=100])=>'<label>'+label+'<input required type="number" step="'+(id==='n'?1:'any')+'" min="'+(id==='n'?1:0)+'" max="'+max+'" id="'+id+'" value="'+value+'"></label>');
+$('inputs').innerHTML=controls.slice(0,7).join('')+'<details><summary>Тарифы и продления</summary>'+controls.slice(7,13).join('')+'</details><details><summary>Комиссии, налог и сервер</summary>'+controls.slice(13).join('')+'</details>';
+const num=(v,d=2)=>(v||0).toLocaleString('ru-RU',{minimumFractionDigits:d,maximumFractionDigits:d}),rub=(v,d=2)=>num(v,d)+' ₽';
+const row=(k,v)=>'<div class="pair"><span>'+k+'</span><b>'+v+'</b></div>';
+function calculate(){
+const x=Object.fromEntries(fields.map(([id])=>[id,$(id).valueAsNumber]));
+const ok=$('inputs').checkValidity()&&x.f+x.tax<=100;
+$('warning').textContent=ok?'':'Проверьте значения полей. Сумма комиссии и налога не может превышать 100 %.';
+if(!ok){$('results').innerHTML='';return}
+const c=x.c/100,l=x.l/100,a=x.a/100*(1-l),m=1-l-a,q=x.q/100;
+const years=1+x.r/100*(1+q+q*q+q*q*q);
+let months=0;for(let t=0;t<60;t++)months+=(1-x.h/100)**t;
+const mix=[['Год',a,years,x.y,12],['Месяц',m,months,x.m,1],['Навсегда',l,1,x.z,x.months]];
+const paid=x.n*c;
+let gross=0,ltv=0,server=0,rows='';
+for(let [name,share,periods,price,duration] of mix){
+const fee=periods*duration*x.server,v=periods*price*(1-(x.f+x.tax)/100)-fee;
+gross+=share*periods*price*paid;server+=paid*share*fee;ltv+=share*v;
+rows+='<tr><td>'+name+'</td><td>'+num(share*100,1)+' %</td><td>'+num(periods)+'</td><td>'+rub(v)+'</td></tr>'}
+const unit=ltv*c,total=paid*ltv,other=(x.n-paid)*x.free+x.fixed,net=total-other-x.cost*x.n;
+const cap=(total-other)/x.n;
+$('results').innerHTML='<section class="hero">За 5 лет до продвижения и прочих расходов<strong id="total">'+rub(total,0)+'</strong>'+num(paid,Number.isInteger(paid)?0:2)+' платящих семей в среднем · '+rub(unit)+' на установку<br><span style=font-size:14px>'+rub(x.m,0)+' в месяц · '+rub(x.y,0)+' в год · '+rub(x.z,0)+' навсегда</span></section>'+
+'<section><h2>От платежей до результата</h2>'+row('Платежи семей',rub(gross,0))+row('Комиссии',rub(-gross*x.f/100,0))+row('Расчётный налог',rub(-gross*x.tax/100,0))+row('Сервер платящих семей',rub(-server,0))+row('Привлечение',rub(-x.n*x.cost,0))+row('Бесплатные пользователи и постоянные затраты',rub(-other,0))+row('Остаток после введённых затрат',rub(net,0))+'<small>Считаем без промежуточного округления. Неучтённые расходы уменьшат остаток.</small></section>'+
+'<section><h2>Сколько можно потратить на привлечение</h2>'+row('Порог на установку с учётом прочих затрат',cap<0?'Убыток даже без рекламы':rub(cap))+row('Цена установки при LTV/CAC = 3',unit>0?rub(unit/3):'Недостижимо')+row('Стоимость платящей семьи',paid?rub(x.cost/c):'Нет оплат')+
+'<p id="decision">'+(ltv>0?'При цене установки 40 ₽ для окупаемости привлечения нужно '+num(4000/ltv)+' % оплат, для трёхкратной отдачи — '+num(12000/ltv)+' %.':'Платежи не покрывают переменные затраты.')+' До постоянных расходов и обслуживания бесплатных пользователей.</p></section>'+
+'<section><h2>Вклад одной платящей семьи</h2><div class="scroll"><table><thead><tr><th>Тариф</th><th>Доля</th><th>Платежей</th><th>За 5 лет</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+row('Среднее по тарифам',rub(ltv))+'<small>Умножаем вклад по каждому тарифу на его долю и складываем. Затем умножаем среднее на долю оплат.</small></section>'
+}
+function preset(i){$('inputs').reset();if(i===4){$('m').value=199;$('y').value=1490;$('z').value=2990}['c','r','h'].forEach((id,j)=>$(id).value=presets[i][j+1]);document.querySelectorAll('button').forEach((b,j)=>b.setAttribute('aria-pressed',j===i));calculate()}
+presets.forEach(([s],i)=>{let b=document.createElement('button');b.textContent=s;b.onclick=()=>preset(i);$('presets').append(b)});
+$('inputs').oninput=()=>{document.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',false));calculate()};$('inputs').onsubmit=e=>e.preventDefault();preset(1)
+</script></html>

@@ -189,17 +189,22 @@ class _KitSearchScreenState extends ConsumerState<KitSearchScreen> {
                 ),
                 ...cards(groups),
               ],
-              KitSearchByName(:final groups, :final missing) => [
-                if (missing != null) ...[
-                  const SizedBox(height: 20),
-                  StatusBanner(
-                    tone: StatusBannerTone.info,
-                    title: missing.title,
-                    text: missing.text,
-                  ),
+              KitSearchByName(:final groups, :final missing, :final similar) =>
+                [
+                  if (similar) ...[
+                    const SizedBox(height: 20),
+                    const _SectionLabel('Похожие результаты'),
+                  ],
+                  if (missing != null) ...[
+                    const SizedBox(height: 20),
+                    StatusBanner(
+                      tone: StatusBannerTone.info,
+                      title: missing.title,
+                      text: missing.text,
+                    ),
+                  ],
+                  ...cards(groups),
                 ],
-                ...cards(groups),
-              ],
               KitSearchBySymptom(groups: final found) => [
                 const SizedBox(height: 20),
                 _Hint(

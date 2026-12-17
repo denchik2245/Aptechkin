@@ -4,6 +4,7 @@ import 'package:aptechka/core/ui/app_sheet.dart';
 import 'package:aptechka/core/ui/search_field.dart';
 import 'package:aptechka/features/inventory/domain/app_state.dart';
 import 'package:aptechka/features/inventory/domain/kit_operations.dart';
+import 'package:aptechka/features/inventory/domain/kit_search.dart';
 import 'package:aptechka/features/inventory/domain/package_detail.dart';
 import 'package:aptechka/features/inventory/presentation/widgets/catalog_item.dart';
 import 'package:aptechka/features/medicines/domain/medicine.dart';
@@ -49,16 +50,18 @@ class _MedicinePickerState extends State<_MedicinePicker> {
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
-    final found = widget.state.medicines
-        .where((m) => medicineTitle(m).toLowerCase().contains(_query))
-        .toList();
+    final result = searchPackages(
+      widget.state.medicines,
+      _query,
+      title: medicineTitle,
+    );
+    final found = result.hits.map((hit) => hit.package);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AppSearchField(
           hint: 'Поиск в аптечках',
-          onChanged: (value) =>
-              setState(() => _query = value.toLowerCase().trim()),
+          onChanged: (value) => setState(() => _query = value),
         ),
         const SizedBox(height: 16),
         // The sheet does not jump while the search narrows the list.
@@ -67,6 +70,7 @@ class _MedicinePickerState extends State<_MedicinePicker> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (result.similar) const TreatmentNote('Похожие результаты'),
               if (found.isEmpty)
                 TreatmentNote(
                   widget.state.medicines.isEmpty

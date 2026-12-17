@@ -1,5 +1,6 @@
 import 'package:aptechka/core/utils/russian_count.dart';
 import 'package:aptechka/features/inventory/domain/app_state.dart';
+import 'package:aptechka/features/inventory/domain/drug_name_matching.dart';
 import 'package:aptechka/features/inventory/domain/pharmacy.dart';
 import 'package:aptechka/features/medicines/domain/medicine.dart';
 import 'package:aptechka/features/medicines/domain/medicine_purpose.dart';
@@ -64,7 +65,8 @@ class KitSearchIdle extends KitSearchResult {
 /// first (835:8961). [missing] is set when the selected kit has nothing
 /// but other kits do (835:9077).
 class KitSearchByName extends KitSearchResult {
-  const KitSearchByName(this.groups, {this.missing});
+  const KitSearchByName(this.groups, {this.missing, this.similar = false});
+  final bool similar;
   final List<KitSearchGroup> groups;
   final KitSearchMissing? missing;
 }
@@ -109,11 +111,12 @@ KitSearchResult searchKits(
     return _bySymptom(state, kits, purpose, now, warningDays, kitCount);
   }
 
+  final result = searchPackages(state.medicines, normalized);
   final groups = <KitSearchGroup>[];
   for (final kit in kits) {
     final hits = [
-      for (final package in state.medicinesIn(kit.id))
-        ?_match(package, normalized),
+      for (final hit in result.hits)
+        if (hit.package.pharmacyId == kit.id) hit,
     ]..sort((a, b) => compareByExpiry(a.package, b.package));
     if (hits.isEmpty) continue;
     groups.add(KitSearchGroup(_kitTitle(kit, hits.length), hits));
@@ -130,7 +133,10 @@ KitSearchResult searchKits(
       groups.any((group) => group.hits.first.package.pharmacyId == selected.id);
   return KitSearchByName(
     groups,
-    missing: selectedHasHits ? null : _missing(state, selected, groups),
+    similar: result.similar,
+    missing: result.similar || selectedHasHits
+        ? null
+        : _missing(state, selected, groups),
   );
 }
 
@@ -177,13 +183,45 @@ KitSearchResult _bySymptom(
   return KitSearchBySymptom(purpose, groups);
 }
 
-KitSearchHit? _match(Medicine package, String query) {
-  if (normalizeSearchText(package.name).contains(query)) {
+/// Only offer suggestions if no kit contains the typed fragment.
+({List<KitSearchHit> hits, bool similar}) searchPackages(
+  List<Medicine> packages,
+  String query, {
+  String Function(Medicine)? title,
+}) {
+  final text = normalizeSearchText(query);
+  List<KitSearchHit> collect(bool Function(String) matches) => [
+    for (final package in packages)
+      ?_match(package, title?.call(package) ?? package.name, matches),
+  ];
+
+  final exact = collect((value) => value.contains(text));
+  if (exact.isNotEmpty || text.length < 4) {
+    return (hits: exact, similar: false);
+  }
+  final suggestions = collect((value) {
+    for (final word in _wordStart.allMatches(value)) {
+      if (drugNameTypoDistance(value.substring(word.start), text) != null) {
+        return true;
+      }
+    }
+    return false;
+  });
+  return (hits: suggestions, similar: suggestions.isNotEmpty);
+}
+
+final _wordStart = RegExp(r'[а-яa-z]+');
+
+KitSearchHit? _match(
+  Medicine package,
+  String title,
+  bool Function(String) matches,
+) {
+  if (matches(normalizeSearchText(title))) {
     return KitSearchHit(package);
   }
   final ingredient = package.activeIngredient?.trim() ?? '';
-  if (ingredient.isNotEmpty &&
-      normalizeSearchText(ingredient).contains(query)) {
+  if (ingredient.isNotEmpty && matches(normalizeSearchText(ingredient))) {
     return KitSearchHit(package, ingredient: ingredient.toLowerCase());
   }
   return null;

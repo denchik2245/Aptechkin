@@ -88,6 +88,29 @@ void main() {
     expect(home.first.ingredient, isNull);
   });
 
+  test('typos in names and ingredient words across kits', () {
+    final data = state([
+      package('a', 'Ибупрофен Акос'),
+      package('b', 'Нурофен', kit: 'mom', ingredient: 'Кодеин + Ибупрофен'),
+    ]);
+    for (final query in ['ибупрфен', 'ибупорфен', 'ИБУПРАФЕН', 'ибуппрофен']) {
+      final result = searchKits(data, query, now) as KitSearchByName;
+      expect(result.groups.first.hits.single.package.id, 'a');
+      expect(result.groups.last.hits.single.ingredient, 'кодеин + ибупрофен');
+    }
+  });
+
+  test('exact matches win across kits and numbers stay exact', () {
+    final data = state([
+      package('a', 'Нурофен 200'),
+      package('b', 'Нурафен', kit: 'mom'),
+    ]);
+    final result = searchKits(data, 'нурафен', now) as KitSearchByName;
+    expect(result.groups.single.hits.single.package.id, 'b');
+    expect(searchKits(data, 'нурофен 400', now), isA<KitSearchNothing>());
+    expect(searchKits(data, 'нуд', now), isA<KitSearchNothing>());
+  });
+
   test('ё and е match each other', () {
     final result = searchKits(state([package('a', 'Зелёнка')]), 'зеленка', now);
     expect(result, isA<KitSearchByName>());

@@ -2,6 +2,8 @@ import 'package:aptechka/app/app.dart';
 import 'package:aptechka/app/router.dart';
 import 'package:aptechka/app/routes.dart';
 import 'package:aptechka/core/ui/app_toast.dart';
+import 'package:aptechka/core/ui/chevron_arrow.dart';
+import 'package:aptechka/core/ui/status_banner.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -37,7 +39,15 @@ void main() {
   ) async {
     await pumpInventory(tester);
     expect(find.text('Дом'), findsOneWidget);
-    expect(find.textContaining('требуют внимания'), findsOneWidget);
+    final banner = find.ancestor(
+      of: find.textContaining('требуют внимания'),
+      matching: find.byType(StatusBanner),
+    );
+    expect(banner, findsOneWidget);
+    expect(
+      find.descendant(of: banner, matching: find.byType(ChevronArrow)),
+      findsNothing,
+    );
     expect(find.widgetWithText(AppFilterChip, 'Все'), findsOneWidget);
     expect(find.text('Требуют внимания'), findsOneWidget);
     expect(find.text('Остальные'), findsOneWidget);

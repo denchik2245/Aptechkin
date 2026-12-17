@@ -84,6 +84,16 @@ void main() {
     expect(find.byType(PackageCard), findsNWidgets(2));
   });
 
+  testWidgets('labels suggestions until the typo is fixed', (tester) async {
+    await pumpSearch(tester, size: const Size(320, 740), textScale: 1.3);
+    await search(tester, 'лоротадин');
+    expect(find.text('Похожие результаты'), findsOneWidget);
+    expect(find.byType(PackageCard), findsNWidgets(2));
+    await search(tester, 'лоратадин');
+    expect(find.text('Похожие результаты'), findsNothing);
+    expect(find.byType(PackageCard), findsNWidgets(2));
+  });
+
   testWidgets('only in another kit shows the banner', (tester) async {
     final container = await pumpSearch(tester);
     await container
