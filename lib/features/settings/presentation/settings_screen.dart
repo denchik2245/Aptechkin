@@ -8,6 +8,7 @@ import 'package:aptechka/core/widgets/async_value_view.dart';
 import 'package:aptechka/features/accounts/application/cloud_account_controller.dart';
 import 'package:aptechka/features/accounts/application/cloud_sync_controller.dart';
 import 'package:aptechka/features/accounts/domain/cloud_sync_status.dart';
+import 'package:aptechka/features/demo/demo_mode.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
 import 'package:aptechka/features/settings/data/backup_files.dart';
 import 'package:aptechka/features/settings/domain/settings_summary.dart';
@@ -38,6 +39,7 @@ class SettingsScreen extends ConsumerWidget {
           data: (state) => ValueListenableBuilder<DateTime?>(
             valueListenable: BackupStore.lastSavedAt,
             builder: (context, lastSaved, _) {
+              final demo = DemoMode.current;
               final settings = state.settings;
               final now = DateTime.now();
               final account = ref.watch(accountProvider).asData?.value.account;
@@ -68,7 +70,15 @@ class SettingsScreen extends ConsumerWidget {
                         ),
                       ),
                       const SizedBox(height: 20),
-                      if (account == null)
+                      if (demo != null)
+                        SettingsAccountCard(
+                          title: 'Начать пользоваться',
+                          text: 'Открыть обычную версию без демонстрационных записей',
+                          status: 'Изменения видны только в этой вкладке',
+                          statusColor: palette.textSecondary,
+                          onTap: demo.openApp,
+                        )
+                      else if (account == null)
                         SettingsAccountCard(
                           title: 'Войти в аккаунт',
                           text:
@@ -94,16 +104,18 @@ class SettingsScreen extends ConsumerWidget {
                         title: 'Напоминания и предупреждения',
                         child: SettingsGroup.icons(
                           children: [
-                            SettingsRow(
-                              icon: 'bell',
-                              title: 'Уведомления',
-                              subtitle: blocked
-                                  ? 'Запрещены на телефоне'
-                                  : notificationsSummary(settings),
-                              subtitleColor: blocked ? palette.warning : null,
-                              onTap: () =>
-                                  context.push(AppRoutes.settingsNotifications),
-                            ),
+                            if (demo == null)
+                              SettingsRow(
+                                icon: 'bell',
+                                title: 'Уведомления',
+                                subtitle: blocked
+                                    ? 'Запрещены на телефоне'
+                                    : notificationsSummary(settings),
+                                subtitleColor: blocked ? palette.warning : null,
+                                onTap: () => context.push(
+                                  AppRoutes.settingsNotifications,
+                                ),
+                              ),
                             SettingsRow(
                               icon: 'clock',
                               iconColor: palette.warning,
@@ -116,22 +128,24 @@ class SettingsScreen extends ConsumerWidget {
                         ),
                       ),
                       const SizedBox(height: 24),
-                      SettingsSection(
-                        title: 'Данные',
-                        child: SettingsGroup.icons(
-                          children: [
-                            SettingsRow(
-                              icon: 'file',
-                              iconColor: palette.success,
-                              title: 'Резервная копия',
-                              value: lastBackupLabel(lastSaved, now),
-                              onTap: () =>
-                                  context.push(AppRoutes.settingsBackup),
-                            ),
-                          ],
+                      if (demo == null) ...[
+                        SettingsSection(
+                          title: 'Данные',
+                          child: SettingsGroup.icons(
+                            children: [
+                              SettingsRow(
+                                icon: 'file',
+                                iconColor: palette.success,
+                                title: 'Резервная копия',
+                                value: lastBackupLabel(lastSaved, now),
+                                onTap: () =>
+                                    context.push(AppRoutes.settingsBackup),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 24),
+                        const SizedBox(height: 24),
+                      ],
                       SettingsGroup.icons(
                         children: [
                           // «Оформление» (theme and text size) returns in a

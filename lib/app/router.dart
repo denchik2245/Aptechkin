@@ -6,6 +6,7 @@ import 'package:aptechka/features/accounts/presentation/invitation_screens.dart'
 import 'package:aptechka/features/accounts/presentation/save_kits_screen.dart';
 import 'package:aptechka/features/accounts/presentation/shared_access_screen.dart';
 import 'package:aptechka/features/accounts/presentation/sign_in_screen.dart';
+import 'package:aptechka/features/demo/demo_mode.dart';
 import 'package:aptechka/features/onboarding/data/onboarding_store.dart';
 import 'package:aptechka/features/onboarding/presentation/home_screen_tip_screen.dart';
 import 'package:aptechka/features/onboarding/presentation/notifications_prompt_screen.dart';
@@ -44,6 +45,10 @@ final appRouter = GoRouter(
   navigatorKey: _rootNavigatorKey,
   refreshListenable: OnboardingStore.completed,
   redirect: (context, state) {
+    final demo = DemoMode.current;
+    if (demo != null) {
+      return demo.allows(state.matchedLocation) ? null : AppRoutes.kits;
+    }
     final completed = OnboardingStore.completed.value;
     final inOnboarding = state.matchedLocation.startsWith(AppRoutes.onboarding);
     // A person who came by an invitation sees it before the onboarding.

@@ -10,6 +10,10 @@
 //   ?wasm=auto  — back to Flutter's choice.
 // The choice is remembered on this device. Needs `flutter build web --wasm`.
 (function () {
+  if (new URL(document.baseURI).pathname === '/demo/') {
+    _flutter.loader.load();
+    return;
+  }
   var choice = null;
   try {
     var param = new URLSearchParams(location.search).get('wasm');

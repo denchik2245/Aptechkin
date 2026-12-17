@@ -4,6 +4,7 @@
 // (server/push.py, docs/progress/code.md «Web Push»).
 (function () {
   'use strict';
+  if (new URL(document.baseURI).pathname === '/demo/') return;
   var hasWorker = 'serviceWorker' in navigator;
   var supported = hasWorker && 'PushManager' in window && 'Notification' in window;
   var ready = null; // Promise<ServiceWorkerRegistration>

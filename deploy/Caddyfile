@@ -18,6 +18,19 @@ aptechkin.example {
 		reverse_proxy 127.0.0.1:8030
 	}
 
+	# Независимая веб-сборка для QR-кода.
+	redir /demo /demo/ 308
+	handle_path /demo/* {
+		root * /srv/aptechkin/demo
+		header {
+			Cache-Control "no-cache"
+			Strict-Transport-Security "max-age=31536000"
+			X-Content-Type-Options "nosniff"
+			Referrer-Policy "strict-origin-when-cross-origin"
+		}
+		file_server
+	}
+
 	handle {
 		root * /srv/aptechkin/web
 		header {

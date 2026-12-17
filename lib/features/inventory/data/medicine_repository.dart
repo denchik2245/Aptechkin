@@ -14,8 +14,10 @@ class LocalMedicineRepository implements MedicineRepository {
 
   final String profileScopeId;
 
+  static const guestKey = 'aptechka_state_v1';
+
   String get _storageKey => profileScopeId == 'guest'
-      ? 'aptechka_state_v1'
+      ? guestKey
       : 'aptechka_profile_${profileScopeId}_state_v1';
   final SharedPreferences _preferences;
 

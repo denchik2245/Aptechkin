@@ -2,6 +2,7 @@ import 'package:aptechka/core/design/design.dart';
 import 'package:aptechka/core/ui/app_alert.dart';
 import 'package:aptechka/core/ui/app_toast.dart';
 import 'package:aptechka/features/accounts/application/shared_kits_controller.dart';
+import 'package:aptechka/features/demo/demo_mode.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
 import 'package:aptechka/core/ui/app_button.dart';
 import 'package:aptechka/core/ui/app_sheet.dart';
@@ -93,6 +94,8 @@ class _KitEditorState extends State<_KitEditor> {
         Text(
           taken
               ? 'Аптечка «$_value» уже есть. Придумайте другое название'
+              : DemoMode.current != null
+              ? 'Эта аптечка будет видна только вам в этой вкладке.'
               : 'Пригласить близких можно после создания — в меню аптечки '
                     '«Общий доступ».',
           style: AppTypography.bodySmall.copyWith(

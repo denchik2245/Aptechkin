@@ -7,7 +7,8 @@
 // works in the browser and on a phone over Wi-Fi. Host is passed as is:
 // the server accepts a page only from the host it was requested at.
 const http = require('http'), fs = require('fs'), path = require('path'), zlib = require('zlib');
-const root = path.join(__dirname, '..', 'build', 'web');
+const demo = process.argv.includes('--demo');
+const root = path.join(__dirname, '..', 'build', ...(demo ? ['preview', 'demo'] : ['web']));
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.ttf': 'font/ttf', '.otf': 'font/otf', '.css': 'text/css', '.txt': 'text/plain; charset=utf-8' };
 // PNG, JPEG and WebP are already compressed.
 const compressible = new Set(['.html', '.js', '.mjs', '.json', '.svg', '.wasm', '.ttf', '.otf', '.css', '.txt', '.symbols']);
@@ -28,9 +29,21 @@ function proxyApi(req, res) {
 }
 
 http.createServer((req, res) => {
-  if (req.url === '/api' || req.url.startsWith('/api/')) return proxyApi(req, res);
-  let file = path.join(root, decodeURIComponent(req.url.split('?')[0]));
-  if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(root, 'index.html');
+  if (!demo && (req.url === '/api' || req.url.startsWith('/api/'))) return proxyApi(req, res);
+  let name = decodeURIComponent(req.url.split('?')[0]);
+  if (demo) {
+    if (name === '/' || name === '/demo') {
+      res.writeHead(302, { Location: '/demo/' });
+      return res.end();
+    }
+    if (!name.startsWith('/demo/')) {
+      res.writeHead(404);
+      return res.end();
+    }
+    name = name.slice('/demo'.length);
+  }
+  let file = path.join(root, name);
+  if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(root, 'index.html');
   const stat = fs.statSync(file);
   const ext = path.extname(file);
   const etag = `"${stat.size.toString(16)}-${stat.mtimeMs.toString(16)}"`;
@@ -57,4 +70,4 @@ http.createServer((req, res) => {
   }
   res.writeHead(200, { ...headers, 'Content-Encoding': 'gzip', 'Content-Length': cached.body.length });
   res.end(cached.body);
-}).listen(process.env.PORT || 5180);
+}).listen(Number(process.env.PORT || (demo ? 5198 : 5180)), demo ? '127.0.0.1' : undefined);

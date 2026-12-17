@@ -9,6 +9,7 @@ import 'package:aptechka/core/widgets/frame_meter.dart';
 import 'package:aptechka/features/accounts/application/cloud_account_controller.dart';
 import 'package:aptechka/features/accounts/application/cloud_sync_controller.dart';
 import 'package:aptechka/features/accounts/application/shared_kits_controller.dart';
+import 'package:aptechka/features/demo/demo_mode.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
 import 'package:aptechka/features/inventory/application/package_photos.dart';
 import 'package:aptechka/features/reminders/data/system_notifications.dart';
@@ -40,11 +41,15 @@ class AptechkaApp extends StatelessWidget {
         data: _withTopGap(
           MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
         ),
-        child: _CloudSyncKeeper(
-          child: _NotificationKeeper(
-            child: frameMeterRequested ? FrameMeter(child: child!) : child!,
-          ),
-        ),
+        child: DemoMode.current != null
+            ? child!
+            : _CloudSyncKeeper(
+                child: _NotificationKeeper(
+                  child: frameMeterRequested
+                      ? FrameMeter(child: child!)
+                      : child!,
+                ),
+              ),
       ),
       routerConfig: appRouter,
     );

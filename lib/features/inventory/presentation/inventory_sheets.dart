@@ -11,6 +11,7 @@ import 'package:aptechka/core/utils/russian_count.dart';
 import 'package:aptechka/core/widgets/design_icon.dart';
 import 'package:aptechka/features/accounts/domain/shared_kit.dart';
 import 'package:aptechka/features/accounts/domain/shared_kit_labels.dart';
+import 'package:aptechka/features/demo/demo_mode.dart';
 import 'package:aptechka/features/inventory/domain/app_state.dart';
 import 'package:aptechka/features/inventory/domain/kit_operations.dart';
 import 'package:aptechka/features/inventory/domain/kit_state.dart';
@@ -169,7 +170,7 @@ Future<KitMenuAction?> showKitMenu(
                     : russianCount(places, 'место', 'места', 'мест'),
                 onTap: () => Navigator.pop(sheetContext, KitMenuAction.places),
               ),
-            if (kit.isOwn || kit.inSharedCloud)
+            if (DemoMode.current == null && (kit.isOwn || kit.inSharedCloud))
               ActionRow(
                 title: 'Общий доступ',
                 subtitle: accessSummary(kit, shared),
