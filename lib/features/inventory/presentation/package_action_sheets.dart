@@ -131,7 +131,9 @@ class _OpenEditorState extends State<_OpenEditor> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Когда открыли ${containerFor(widget.package.form)}?',
+          widget.package.unit == 'банка'
+              ? 'Когда открыли банку?'
+              : 'Когда открыли ${containerFor(widget.package.form)}?',
           style: secondary,
         ),
         const SizedBox(height: 8),

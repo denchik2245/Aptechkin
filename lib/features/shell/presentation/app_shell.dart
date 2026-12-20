@@ -2,8 +2,6 @@ import 'package:aptechka/app/routes.dart';
 import 'package:aptechka/core/design/design.dart';
 import 'package:aptechka/core/widgets/design_icon.dart';
 import 'package:aptechka/core/widgets/glass_surface.dart';
-import 'package:aptechka/features/demo/demo_bar.dart';
-import 'package:aptechka/features/demo/demo_mode.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -19,22 +17,8 @@ class AppShell extends StatelessWidget {
       index == 0 ? 0 : index + 1,
       initialLocation: index == selected,
     );
-    final demo = DemoMode.current;
     return Scaffold(
-      body: demo == null
-          ? navigationShell
-          : Column(
-              children: [
-                DemoBar(demo),
-                Expanded(
-                  child: MediaQuery.removePadding(
-                    context: context,
-                    removeTop: true,
-                    child: navigationShell,
-                  ),
-                ),
-              ],
-            ),
+      body: navigationShell,
       extendBody: true,
       bottomNavigationBar: AppNavigationBar(
         selectedIndex: selected,

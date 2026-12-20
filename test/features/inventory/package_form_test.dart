@@ -34,7 +34,7 @@ void main() {
         final mode = stockModeFor(option.form, unit: option.unit);
         expect(
           mode == StockMode.level,
-          option.unit == 'флакон' || option.unit == 'тюбик',
+          ['флакон', 'тюбик', 'банка'].contains(option.unit),
           reason: option.label,
         );
       }
@@ -59,7 +59,7 @@ void main() {
     expect(afterOpeningLabel(30), '30 дней');
     expect(afterOpeningLabel(60), '2 месяца');
     expect(afterOpeningLabel(180), '6 месяцев');
-    expect(afterOpeningLabel(365), '1 год');
+    expect(afterOpeningLabel(365), '12 месяцев');
     expect(monthYearLabel(DateTime(2028, 9, 30)), 'Сентябрь 2028');
     expect(endOfMonth(2028, 2), DateTime(2028, 2, 29));
     expect(endOfMonth(2028, 12), DateTime(2028, 12, 31));
@@ -112,6 +112,22 @@ void main() {
       expect(package().statusAt(now), MedicineStatus.unknown);
     });
 
+    test('twelve months follow the calendar across leap years', () {
+      expect(afterOpeningOptions, contains(365));
+      for (final (start, end) in [
+        (DateTime(2027, 5, 1), DateTime(2028, 5, 1)),
+        (DateTime(2028, 2, 29), DateTime(2029, 2, 28)),
+      ]) {
+        expect(
+          package()
+              .copyWith(openedAt: start, afterOpeningDays: 365)
+              .afterOpeningExpiry,
+          end,
+        );
+      }
+      expect(StockLevel.parse('half')?.label, 'Половина');
+    });
+
     test('amount shows the level or «Без учёта»', () {
       expect(
         amountLabel(package(level: StockLevel.lessThanHalf)),
@@ -154,6 +170,22 @@ void main() {
       unit: 'шт.',
       packageDescription: '10 x ПАКЕТИК по 11.600 г',
     );
+
+    test('a powder jar uses a level even when the catalog says pieces', () {
+      const jar = DrugCatalogEntry(
+        id: 'jar',
+        name: 'Полисорб',
+        activeIngredient: '',
+        form: 'ПОРОШОК ДЛЯ ПРИГОТОВЛЕНИЯ СУСПЕНЗИИ',
+        dosage: '',
+        unit: 'шт.',
+        packageDescription: 'БАНКА по 50.000 г',
+      );
+      expect(catalogCountUnit(jar), 'банка');
+      expect(quickStockFor(jar).stockLevel, StockLevel.full);
+      expect(quickStockFor(jar).unit, 'банка');
+      expect(isPowder('Порошок для инъекций'), isFalse);
+    });
 
     test('ТераФлю is 10 sachets, counted, not a bottle', () {
       final package = describeDrugPackage(teraflu);

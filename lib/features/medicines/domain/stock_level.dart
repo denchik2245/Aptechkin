@@ -4,6 +4,7 @@
 enum StockLevel {
   almostEmpty('Почти пусто'),
   lessThanHalf('Меньше половины'),
+  half('Половина'),
   moreThanHalf('Больше половины'),
   full('Полный');
 

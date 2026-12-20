@@ -246,6 +246,47 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('powder can be measured by level or counted in sachets', (
+    tester,
+  ) async {
+    final container = await mount(tester);
+    final form = PackageFormDriver(tester);
+    await form.enter('drug-name-input', 'Полисорб');
+    await form.chooseForm('Порошок, пакетики');
+    await form.expectShown(find.text('Банка'));
+    await form.tap(find.text('Пакетики'));
+    await form.plus(2);
+    expect(await form.quantity(), '2 пакетика');
+    await form.tap(find.text('Банка'));
+    await form.tap(find.bySemanticsLabel('Половина'));
+    await form.expiryLater();
+    await form.save();
+    final saved = lastSaved(container);
+    expect(saved.stockLevel, StockLevel.half);
+    expect(saved.quantity, 1);
+    expect(saved.unit, 'банка');
+  });
+
+  testWidgets('single-use drops save a piece count', (tester) async {
+    final container = await mount(tester);
+    final form = PackageFormDriver(tester);
+    await form.enter('drug-name-input', 'Гилан');
+    await form.chooseForm('Капли');
+    await form.tap(find.text('По штукам'));
+    await form.tap(find.byKey(const ValueKey('package-quantity')));
+    await tester.enterText(find.byKey(const ValueKey('piece-count')), '30');
+    await tester.pumpAndSettle();
+    await form.tapInSheet('Готово');
+    await form.expiryLater();
+    await form.save();
+    final saved = lastSaved(container);
+    expect(saved.form, 'Капли');
+    expect(saved.quantity, 30);
+    expect(saved.unit, 'шт.');
+    expect(saved.stockLevel, isNull);
+    expect(saved.tracksStock, isTrue);
+  });
+
   testWidgets('syrup is counted by level and remembers the opening', (
     tester,
   ) async {

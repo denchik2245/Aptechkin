@@ -10,12 +10,15 @@ class CloudAccount {
     this.hasYandex = false,
     this.createdAt,
     this.cloudEnabled = false,
+    this.leafletSearch = false,
     this.cloudOffered = false,
     this.consentVersion,
     this.consentSignedAt,
     this.consentCurrent = false,
   });
 
+  // Session capability, never restored from the offline cache.
+  final bool leafletSearch;
   final String id;
   final String name;
 
@@ -72,6 +75,7 @@ class CloudAccount {
     hasYandex: hasYandex,
     createdAt: createdAt,
     cloudEnabled: cloudEnabled,
+    leafletSearch: leafletSearch,
     cloudOffered: cloudOffered,
     consentVersion: consentVersion,
     consentSignedAt: consentSignedAt,
@@ -99,6 +103,7 @@ class CloudAccount {
           ? DateTime.fromMillisecondsSinceEpoch(created * 1000)
           : null,
       cloudEnabled: json['cloudEnabled'] == true,
+      leafletSearch: json['leafletSearch'] == true,
       cloudOffered: json['cloudOffered'] == true,
       consentVersion: json['healthConsentVersion'] as String?,
       consentSignedAt: signed is int
@@ -142,6 +147,7 @@ class CloudAccount {
   bool operator ==(Object other) =>
       other is CloudAccount &&
       other.id == id &&
+      other.leafletSearch == leafletSearch &&
       other.name == name &&
       other.email == email &&
       other.hasYandex == hasYandex &&
@@ -159,6 +165,7 @@ class CloudAccount {
     email,
     hasYandex,
     createdAt,
+    leafletSearch,
     cloudEnabled,
     cloudOffered,
     consentVersion,

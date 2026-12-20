@@ -29,7 +29,8 @@ class DrugCatalogEntry {
   final String registrationStatus;
   final String sourceVersion;
   bool get isInactive => registrationStatus == 'Недействующий';
-  String get dosageLabel => dosage.isEmpty ? 'Дозировка не указана' : dosage;
+  String get dosageLabel =>
+      dosage.isEmpty ? 'Дозировка не указана' : dosageDisplay(dosage);
   String get displayName => readableDrugName(name);
   String get displayIngredient => readableDrugText(activeIngredient);
   String get displayForm => readableDrugText(form);

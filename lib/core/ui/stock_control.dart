@@ -77,11 +77,12 @@ class StockCounter extends StatelessWidget {
                         color: palette.textPrimary,
                       ),
                     ),
-                    Text(
-                      caption,
-                      textAlign: TextAlign.center,
-                      style: captionStyle,
-                    ),
+                    if (caption.isNotEmpty)
+                      Text(
+                        caption,
+                        textAlign: TextAlign.center,
+                        style: captionStyle,
+                      ),
                   ],
                 ),
               ),
@@ -146,8 +147,8 @@ class _RoundButton extends StatelessWidget {
 }
 
 /// Figma «stock control», type «level» (875:13585): «Осталось примерно»,
-/// the level name and four divisions. Tapping a division picks the level
-/// (0 — almost empty … 3 — full).
+/// the level name and five divisions. Tapping a division picks the level
+/// (0 — almost empty … 4 — full).
 class StockLevelBar extends StatelessWidget {
   const StockLevelBar({
     required this.labels,
@@ -158,7 +159,7 @@ class StockLevelBar extends StatelessWidget {
     super.key,
   });
 
-  /// Names of the four levels, from almost empty to full.
+  /// Names of the five levels, from almost empty to full.
   final List<String> labels;
   final int level;
   final String caption;
@@ -190,7 +191,7 @@ class StockLevelBar extends StatelessWidget {
               if (caption.isNotEmpty) ...[
                 const SizedBox(width: 8),
                 // Wraps under large text instead of overflowing at 320 pt.
-                Flexible(
+                Expanded(
                   child: Text(
                     caption,
                     textAlign: TextAlign.end,
@@ -214,7 +215,10 @@ class StockLevelBar extends StatelessWidget {
               ),
             ),
           ),
-          // 12 pt gap above the 8 pt divisions; their hit area is taller.
+          Text(
+            'Нажмите на деление, чтобы указать остаток',
+            style: captionStyle,
+          ),
           const SizedBox(height: 2),
           Row(
             children: [
@@ -229,15 +233,15 @@ class StockLevelBar extends StatelessWidget {
                       behavior: HitTestBehavior.opaque,
                       onTap: () => onChanged(i),
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        padding: const EdgeInsets.symmetric(vertical: 13),
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 150),
-                          height: 8,
+                          height: 18,
                           decoration: BoxDecoration(
                             color: i <= level
                                 ? palette.brandPrimary
                                 : palette.buttonSecondary,
-                            borderRadius: BorderRadius.circular(4),
+                            borderRadius: BorderRadius.circular(7),
                           ),
                         ),
                       ),

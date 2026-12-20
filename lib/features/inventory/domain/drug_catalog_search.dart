@@ -273,7 +273,7 @@ String drugGroupTitle(DrugCatalogGroup group) {
   };
   return doses.length == 1 &&
           group.entries.every((e) => e.dosage.trim().isNotEmpty)
-      ? '${group.name}, ${doses.single}'
+      ? '${group.name}, ${dosageDisplay(doses.single)}'
       : group.name;
 }
 
@@ -309,7 +309,7 @@ String drugGroupDetails(DrugCatalogGroup group, {bool ingredient = false}) {
 
 /// «Нурофен, 200 мг» on a variant row.
 String drugVariantTitle(DrugCatalogEntry entry) {
-  final dose = entry.dosage.trim();
+  final dose = dosageDisplay(entry.dosage);
   return dose.isEmpty ? entry.displayName : '${entry.displayName}, $dose';
 }
 

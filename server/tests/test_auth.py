@@ -1,6 +1,7 @@
 import io
 import json
 import unittest
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
 from server.app import handler_for
@@ -146,6 +147,27 @@ class AuthTests(unittest.TestCase):
         handler_for(self.service, 8030, trust_proxy=trust_proxy)(connection, ('127.0.0.1', 9000), object())
         header, response = connection.output.split(b'\r\n\r\n', 1)
         return header.decode(), json.loads(response)
+
+    def test_private_leaflet(self):
+        owner = self.login()
+        other = self.login('other@example.test')
+        def call(user, csrf=True):
+            return self.request('/api/account/leaflet', {}, {
+                'Authorization': 'Bearer ' + user['sessionToken'],
+                'X-CSRF-Token': user['csrfToken'] if csrf else '',
+            })[1]
+        with patch.dict('os.environ', APP_LEAFLET_ACCOUNT_ID=owner['accountId'], GIGACHAT_AUTH_KEY=''):
+            self.assertFalse(self.service.me(owner['sessionToken'])['leafletSearch'])
+            self.assertEqual(call(owner)['error'], 'leaflet_disabled')
+            with patch.dict('os.environ', GIGACHAT_AUTH_KEY='test'), patch('server.leaflets.summary') as make:
+                self.assertTrue(self.service.me(owner['sessionToken'])['leafletSearch'])
+                self.assertFalse(self.service.me(other['sessionToken'])['leafletSearch'])
+                self.assertEqual(call(other)['error'], 'leaflet_disabled')
+                self.assertEqual(call(owner, False)['error'], 'csrf_failed')
+                make.assert_not_called()
+                make.return_value = {'description': 'ok'}
+                self.assertEqual(call(owner), make.return_value)
+                make.assert_called_once_with(owner['accountId'], {})
 
     def test_http_origin_csrf_and_cloud_gate(self):
         signed = self.login()

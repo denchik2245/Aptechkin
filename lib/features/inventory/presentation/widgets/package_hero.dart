@@ -13,6 +13,8 @@ class PackageHero extends StatelessWidget {
     required this.package,
     required this.expiry,
     this.dimmed = false,
+    this.leafletDescription,
+    this.fromLeaflet = false,
     this.canEdit = false,
     this.shared = false,
     super.key,
@@ -21,6 +23,8 @@ class PackageHero extends StatelessWidget {
   final Medicine package;
   final PackageExpiry expiry;
   final bool dimmed;
+  final String? leafletDescription;
+  final bool fromLeaflet;
 
   /// The photo can be added, replaced and deleted; [shared] — by members too.
   final bool canEdit;
@@ -38,7 +42,7 @@ class PackageHero extends StatelessWidget {
     final caption = AppTypography.caption.copyWith(
       color: palette.textSecondary,
     );
-    final description = package.description?.trim();
+    final description = leafletDescription ?? package.description?.trim();
     return Container(
       constraints: const BoxConstraints(minHeight: 200),
       padding: const EdgeInsets.fromLTRB(4, 4, 0, 4),
@@ -77,6 +81,13 @@ class PackageHero extends StatelessWidget {
                         color: palette.textPrimary,
                       ),
                     ),
+                    if (leafletDescription != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        fromLeaflet ? 'По инструкции' : 'Кратко · ИИ',
+                        style: caption,
+                      ),
+                    ],
                     const SizedBox(height: 12),
                     Semantics(
                       container: true,
@@ -231,10 +242,8 @@ class OpenedBlock extends StatelessWidget {
     final (Color fill, Color text) = switch (summary.tone) {
       OpenedTone.warning => (palette.warning, palette.warning),
       OpenedTone.fail => (palette.fail, palette.fail),
-      OpenedTone.ok || OpenedTone.unknown => (
-        palette.brandPrimary,
-        palette.textSecondary,
-      ),
+      OpenedTone.ok ||
+      OpenedTone.unknown => (palette.brandPrimary, palette.textSecondary),
     };
     Widget row(String label, String value, {bool muted = false}) => Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),

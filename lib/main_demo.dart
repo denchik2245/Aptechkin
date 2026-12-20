@@ -10,6 +10,7 @@ import 'package:aptechka/features/demo/demo_state.dart';
 import 'package:aptechka/features/inventory/data/mdlp_drug_catalog_service.dart';
 import 'package:aptechka/features/inventory/data/medicine_repository.dart';
 import 'package:aptechka/features/inventory/data/package_photo_store.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -145,7 +146,11 @@ class _TabPhotos implements PackagePhotoStore {
   @override
   Future<Uint8List?> read(String id) async {
     final value = tab.read('$_prefix$id');
-    return value == null ? null : base64Decode(value);
+    if (value != null) return base64Decode(value);
+    final asset = demoPhotos[id];
+    if (asset == null) return null;
+    final data = await rootBundle.load('demo_photos/$asset.jpg');
+    return Uint8List.sublistView(data);
   }
 
   @override

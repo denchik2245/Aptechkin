@@ -138,6 +138,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
   List<MedicinePurpose> _purposes = const [];
   String _customPurpose = '';
   String _notes = '';
+  bool _showNote = false;
 
   /// A photo chosen in the form: kept on the device only on «Сохранить».
   Uint8List? _newPhoto;
@@ -161,7 +162,33 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
   /// The edit form waits for the saved package (a cold start on its URL).
   bool _loading = false;
 
-  StockMode get _mode => stockModeFor(_form, unit: _unit);
+  bool _pieces = false;
+  bool get _powder =>
+      isPowder(_form) && !_unit.toLowerCase().startsWith('флакон');
+  bool get _canChooseStock =>
+      _powder || stockModeFor(_form, unit: _unit) == StockMode.level;
+  StockMode get _mode {
+    if (_canChooseStock) return _pieces ? StockMode.count : StockMode.level;
+    return stockModeFor(_form, unit: _unit);
+  }
+
+  Widget _stockChoice() => AppSegmented(
+    labels: _powder
+        ? const ['Банка', 'Пакетики']
+        : const ['Примерно', 'По штукам'],
+    selected: _pieces ? 1 : 0,
+    onChanged: (index) => setState(() {
+      _pieces = index == 1;
+      if (_powder) {
+        _started = _pieces
+            ? _packageSize != null && _quantity < _packageSize!
+            : _level != StockLevel.full;
+      } else if (!_pieces && _started) {
+        if (_level == StockLevel.full) _level = StockLevel.moreThanHalf;
+        _openedAt ??= DateUtils.dateOnly(DateTime.now());
+      }
+    }),
+  );
 
   bool get _catalogMode => _selectedEntry != null && !_editingDrug;
 
@@ -217,6 +244,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     _dosage.text = package.dosage;
     _form = package.form;
     _unit = package.unit;
+    _pieces = package.stockLevel == null && (_powder || package.unit == 'шт.');
     _gtin = package.gtin;
     _boundCode = package.gtin;
     if (package.catalogEntryId != null) {
@@ -252,6 +280,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     _place = package.location.trim();
     _purposes = package.purposes;
     _customPurpose = package.customPurpose ?? '';
+    _showNote = package.noteVisible;
     _notes = package.notes ?? '';
     _photoId = package.photoId;
     _initialSignature = _signature;
@@ -262,6 +291,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     _dosage.text,
     _form,
     _unit,
+    _pieces,
     _quantity,
     _level,
     _countDevice,
@@ -275,6 +305,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     _purposes.join(','),
     _customPurpose,
     _notes,
+    _showNote,
     _photoId,
     _newPhoto == null ? '' : identityHashCode(_newPhoto),
   ].join('|');
@@ -287,6 +318,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     _dosage.text = entry.dosage;
     _form = entry.form;
     _unit = catalogCountUnit(entry);
+    _pieces = _powder && stockModeFor(_form, unit: _unit) == StockMode.count;
     _fillPackage(entry);
   }
 
@@ -294,7 +326,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
   /// An amount the user already set stays.
   void _fillPackage(DrugCatalogEntry? entry) {
     final package = entry == null ? null : describeDrugPackage(entry);
-    final unit = entry?.unit.trim().toLowerCase();
+    final unit = _unit.trim().toLowerCase();
     _packageSize =
         package?.quantity != null &&
             (unit == package!.quantityUnit || unit == 'шт.')
@@ -410,6 +442,8 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
   }
 
   String get _countUnit {
+    if (_powder) return 'пакетиков';
+    if (_pieces && _canChooseStock) return 'шт.';
     final unit = _unit.trim().toLowerCase();
     final countable =
         unit.isNotEmpty &&
@@ -420,7 +454,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
   }
 
   String get _saveUnit => switch (_mode) {
-    StockMode.level => containerFor(_form),
+    StockMode.level => _powder ? 'банка' : containerFor(_form),
     StockMode.off => 'шт.',
     StockMode.count => _countUnit,
   };
@@ -467,6 +501,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     _catalogRevision++;
     setState(() {
       _form = option.form;
+      _pieces = false;
       _unit = option.unit;
       _gtin = null;
       _packageSize = null;
@@ -531,6 +566,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
   Future<void> _pickPurpose() async {
     final pick = await showPurposeSheet(
       context,
+      medicineName: _name.text,
       purposes: _purposes,
       custom: _customPurpose,
     );
@@ -569,6 +605,15 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     }
     setState(() => _saving = true);
     try {
+      final scanned =
+          widget.scannedGtin != null ||
+          widget.boundCode != null ||
+          widget.scanSource != null;
+      if (scanned && _newPhoto == null) {
+        final pick = await finalPackagePhoto(context, ref, _name.text.trim());
+        if (!mounted || pick == null) return;
+        if (pick is PhotoTaken) _newPhoto = pick.bytes;
+      }
       final photo = _newPhoto;
       final photoId = photo == null
           ? null
@@ -581,7 +626,11 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
             activeIngredient: matched ? selected!.activeIngredient : null,
             form: _form,
             dosage: _dosage.text,
-            quantity: mode == StockMode.count || _countDevice ? _quantity : 1,
+            quantity:
+                mode == StockMode.count ||
+                    (mode == StockMode.off && _countDevice)
+                ? _quantity
+                : 1,
             unit: _saveUnit,
             stockLevel: level ? _level : null,
             // An own medicine saved without an amount is not counted.
@@ -612,6 +661,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
             purposes: _purposes,
             customPurpose: _customPurpose,
             notes: _notes,
+            showNote: _showNote,
             photoId: photoId,
           );
       if (!mounted) return;
@@ -707,7 +757,10 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
       ),
       form: _form,
       dosage: _dosage.text.trim(),
-      quantity: mode == StockMode.count || _countDevice ? _quantity : 1,
+      quantity:
+          mode == StockMode.count || (mode == StockMode.off && _countDevice)
+          ? _quantity
+          : 1,
       unit: _saveUnit,
       stockLevel: level ? _level : null,
       tracksStock: mode != StockMode.off || _countDevice,
@@ -737,6 +790,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
       customPurpose: _customPurpose.trim().isEmpty
           ? null
           : _customPurpose.trim(),
+      showNote: _showNote,
       notes: _notes.trim().isEmpty ? null : _notes.trim(),
       description: original.description,
       usage: original.usage,
@@ -928,6 +982,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
         title: 'Препарат',
         children: [
           CatalogItemCard(
+            photo: _newPhoto,
             entry: _selectedEntry!,
             showPhoto: _selectedVariant?.isAmbiguous != true,
             onChange: () => setState(() => _editingDrug = true),
@@ -976,28 +1031,30 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
   /// that is «Уже начата» is opened: its date and term are here too. An own
   /// medicine keeps the counter for «Новая»: its size is unknown.
   Widget _packageSection() {
-    final size = _packageSize;
+    final size = _powder && !_pieces ? null : _packageSize;
     final level = _mode == StockMode.level;
     final fromCatalog = _selectedEntry != null && !_editingDrug;
     final whole = fromCatalog && !_started && (level || size != null);
     return FormSection(
       title: 'Упаковка',
       children: [
-        AppSegmented(
-          labels: const ['Новая', 'Уже начата'],
-          selected: _started ? 1 : 0,
-          onChanged: (index) => setState(() {
-            _started = index == 1;
-            if (!_started) {
-              _quantity = size ?? _quantity;
-              _level = StockLevel.full;
-            } else {
-              if (_level == StockLevel.full) _level = StockLevel.moreThanHalf;
-              if (level) _openedAt ??= DateUtils.dateOnly(DateTime.now());
-            }
-          }),
-        ),
-        if (whole)
+        if (!_powder)
+          AppSegmented(
+            labels: const ['Новая', 'Уже начата'],
+            selected: _started ? 1 : 0,
+            onChanged: (index) => setState(() {
+              _started = index == 1;
+              if (!_started) {
+                _quantity = size ?? _quantity;
+                _level = StockLevel.full;
+              } else {
+                if (_level == StockLevel.full) _level = StockLevel.moreThanHalf;
+                if (level) _openedAt ??= DateUtils.dateOnly(DateTime.now());
+              }
+            }),
+          ),
+        if (_canChooseStock) _stockChoice(),
+        if (whole && !_pieces && !_powder)
           FieldCaption(
             level
                 ? fullContainerLabel(_form, _selectedEntry!)
@@ -1007,7 +1064,7 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
           StockLevelBar(
             labels: [for (final item in StockLevel.values) item.label],
             level: _level.index,
-            caption: _started ? '' : 'новый ${containerFor(_form)}',
+            caption: _started || _powder ? '' : 'новый ${containerFor(_form)}',
             onChanged: (index) => setState(() {
               _level = StockLevel.values[index];
               _started = _level != StockLevel.full;
@@ -1034,17 +1091,17 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
           ],
         ] else
           _counter(
-            title: _started ? 'Осталось' : 'В упаковке',
+            title: _started || _powder ? 'Осталось' : 'В упаковке',
             caption: size == null
                 ? ''
-                : _started
+                : _started || _powder
                 ? 'из $size в упаковке'
                 : 'целая упаковка',
           ),
         if (_form.isEmpty)
           const FieldCaption(
             'Единица зависит от формы: таблетки, капсулы, свечи — штуками; '
-            'капли, сиропы, мази — примерно',
+            'капли, сиропы, мази — примерно или по штукам',
           ),
       ],
     );
@@ -1053,10 +1110,11 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
   /// «Изменить упаковку» (894:18072): «Остаток» without «Новая / Уже
   /// начата» — «Осталось 14 таблеток из 20 в упаковке».
   Widget _remainderSection() {
-    final size = _packageSize;
+    final size = _powder && !_pieces ? null : _packageSize;
     return FormSection(
       title: 'Остаток',
       children: [
+        if (_canChooseStock) _stockChoice(),
         if (_mode == StockMode.level)
           StockLevelBar(
             labels: [for (final item in StockLevel.values) item.label],
@@ -1084,9 +1142,26 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
     final unknown = _amountUnknown;
     return StockCounter(
       key: const ValueKey('package-quantity'),
+      onValueTap: () async {
+        final count = await showQuantitySheet(
+          context,
+          current: unknown ? null : _quantity,
+          allowZero: _editing,
+        );
+        if (count == null || !mounted) return;
+        setState(() {
+          _quantity = count;
+          _quantityEdited = true;
+          if (_packageSize != null && count < _packageSize!) _started = true;
+        });
+      },
       title: title,
       value: unknown ? 'Не указано' : quantityLabel(_quantity, _countUnit),
-      caption: unknown ? '' : caption,
+      caption: _pieces && _canChooseStock && caption.isEmpty && !_editing
+          ? 'Нажмите, чтобы ввести число'
+          : unknown
+          ? ''
+          : caption,
       // A saved package may be used up; a new one has at least one.
       onMinus: !unknown && _quantity > (_editing ? 0 : 1)
           ? () => setState(() {
@@ -1122,9 +1197,6 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
 
   Widget _expirySection(PackageFormErrors errors) => FormSection(
     title: 'Срок годности',
-    hint: _expiryChoice == ExpiryChoice.date
-        ? 'Напечатан на упаковке: «Годен до» или «Срок годности»'
-        : null,
     children: [
       if (_expiryChoice == ExpiryChoice.date) ...[
         AppSelect(
@@ -1219,6 +1291,8 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
       switch (pick) {
         case PhotoTaken(:final bytes):
           _newPhoto = bytes;
+        case PhotoSkipped():
+          return;
         case PhotoRemoved():
           _newPhoto = null;
           _photoId = null;
@@ -1253,11 +1327,17 @@ class _AddMedicineScreenState extends ConsumerState<AddMedicineScreen> {
                   : null,
               onTap: _pickPhoto,
             ),
-            ActionRow(
-              title: 'Заметка',
-              subtitle: _notes.isEmpty ? null : _notes,
-              onTap: _editNote,
+            SwitchRow(
+              title: 'Показывать заметку',
+              value: _showNote,
+              onChanged: (value) => setState(() => _showNote = value),
             ),
+            if (_showNote)
+              ActionRow(
+                title: 'Заметка',
+                subtitle: _notes.isEmpty ? null : _notes,
+                onTap: _editNote,
+              ),
           ],
         ),
       ],

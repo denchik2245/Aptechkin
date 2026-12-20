@@ -18,6 +18,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/demo_state.dart';
 import '../../support/fake_account_server.dart';
+import 'package_form_helpers.dart';
 
 /// 1×1 PNG.
 final pixel = base64Decode(
@@ -141,6 +142,49 @@ void main() {
     expect(server.photos, isEmpty);
     expect(find.text('Добавить фото'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    await close(tester, container);
+  });
+
+  testWidgets('scan photo and single-dose stock survive saving and reopening', (
+    tester,
+  ) async {
+    final container = await openApp(tester, AppRoutes.inventory);
+    appRouter.push<bool>('${AppRoutes.medicineNew}?code=04600000000099');
+    await tester.pumpAndSettle();
+    final form = PackageFormDriver(tester);
+    await form.enter('drug-name-input', 'Гилан');
+    await form.chooseForm('Капли');
+    await form.tap(find.text('По штукам'));
+    await form.plus(2);
+    await form.expiryLater();
+    expect(find.text('Сфотографировать'), findsNothing);
+    await form.tap(find.byKey(const ValueKey('package-save')));
+    expect(find.text('Пропустить'), findsOneWidget);
+    await tester.tapAt(const Offset(15, 20));
+    await tester.pumpAndSettle();
+    expect(find.text('Сфотографировать'), findsNothing);
+    expect(await form.quantity(), '2 шт.');
+    expect(
+      container
+          .read(appControllerProvider)
+          .requireValue
+          .medicines
+          .where((item) => item.name == 'Гилан'),
+      isEmpty,
+    );
+    await form.tap(find.byKey(const ValueKey('package-save')));
+    await form.tapInSheet('Сфотографировать');
+    await tester.pump(const Duration(seconds: 9));
+    await tester.pumpAndSettle();
+    final saved = container
+        .read(appControllerProvider)
+        .requireValue
+        .medicines
+        .singleWhere((item) => item.name == 'Гилан');
+    expect(await store.read(saved.photoId!), pixel);
+    appRouter.push<void>(AppRoutes.medicineEdit(saved.id));
+    await tester.pumpAndSettle();
+    expect(await form.quantity(), '2 шт.');
     await close(tester, container);
   });
 

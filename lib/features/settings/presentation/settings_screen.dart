@@ -8,6 +8,7 @@ import 'package:aptechka/core/widgets/async_value_view.dart';
 import 'package:aptechka/features/accounts/application/cloud_account_controller.dart';
 import 'package:aptechka/features/accounts/application/cloud_sync_controller.dart';
 import 'package:aptechka/features/accounts/domain/cloud_sync_status.dart';
+import 'package:aptechka/features/demo/demo_bar.dart';
 import 'package:aptechka/features/demo/demo_mode.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
 import 'package:aptechka/features/settings/data/backup_files.dart';
@@ -70,15 +71,17 @@ class SettingsScreen extends ConsumerWidget {
                         ),
                       ),
                       const SizedBox(height: 20),
-                      if (demo != null)
+                      if (demo != null) ...[
+                        DemoBar(demo),
+                        const SizedBox(height: 12),
                         SettingsAccountCard(
                           title: 'Начать пользоваться',
                           text: 'Открыть обычную версию без демонстрационных записей',
-                          status: 'Изменения видны только в этой вкладке',
+                          status: 'Примеры сохраняются только в этой вкладке',
                           statusColor: palette.textSecondary,
                           onTap: demo.openApp,
-                        )
-                      else if (account == null)
+                        ),
+                      ] else if (account == null)
                         SettingsAccountCard(
                           title: 'Войти в аккаунт',
                           text:

@@ -19,6 +19,7 @@ class Medicine {
     this.activeIngredient,
     this.gtin,
     this.notes,
+    this.showNote,
     this.catalogEntryId,
     this.manufacturer,
     this.packageDescription,
@@ -54,6 +55,9 @@ class Medicine {
   final String location;
   final String? gtin;
   final String? notes;
+  final bool? showNote;
+
+  bool get noteVisible => showNote ?? (notes?.trim().isNotEmpty ?? false);
   final String? catalogEntryId;
   final String? manufacturer;
   final String? packageDescription;
@@ -115,6 +119,15 @@ class Medicine {
 
   DateTime? get afterOpeningExpiry {
     if (openedAt == null || afterOpeningDays == null) return null;
+    // 365 is the persisted yearly option. Clamp leap day to February 28.
+    if (afterOpeningDays == 365) {
+      final start = openedAt!;
+      return DateTime(
+        start.year + 1,
+        start.month,
+        start.month == 2 && start.day == 29 ? 28 : start.day,
+      );
+    }
     return DateTime(
       openedAt!.year,
       openedAt!.month,
@@ -173,6 +186,7 @@ class Medicine {
     DateTime? updatedAt,
     DateTime? stockUpdatedAt,
     String? notes,
+    bool? showNote,
     String? photoId,
     DateTime? photoAt,
     bool clearPhoto = false,
@@ -207,6 +221,7 @@ class Medicine {
         : afterOpeningDays ?? this.afterOpeningDays,
     location: location ?? this.location,
     gtin: gtin,
+    showNote: showNote ?? this.showNote,
     notes: notes == null ? this.notes : (notes.isEmpty ? null : notes),
     catalogEntryId: catalogEntryId,
     manufacturer: manufacturer,
@@ -231,6 +246,7 @@ class Medicine {
     'location': location,
     'gtin': gtin,
     'notes': notes,
+    if (showNote != null) 'showNote': showNote,
     'catalogEntryId': catalogEntryId,
     'manufacturer': manufacturer,
     'packageDescription': packageDescription,
@@ -270,6 +286,7 @@ class Medicine {
     afterOpeningDays: json['afterOpeningDays'] as int?,
     location: json['location']! as String,
     gtin: json['gtin'] as String?,
+    showNote: json['showNote'] as bool?,
     notes: json['notes'] as String?,
     catalogEntryId: json['catalogEntryId'] as String?,
     manufacturer: json['manufacturer'] as String?,
@@ -279,8 +296,8 @@ class Medicine {
     catalogVersion: json['catalogVersion'] as String?,
     // Before 890:15550 a package kept one `purpose`.
     purposes: [
-      for (final name in json['purposes'] as List<Object?>? ??
-          [?json['purpose']])
+      for (final name
+          in json['purposes'] as List<Object?>? ?? [?json['purpose']])
         ?MedicinePurpose.parse(name as String?),
     ],
     customPurpose: json['customPurpose'] as String?,

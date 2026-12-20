@@ -1,5 +1,6 @@
 import 'package:aptechka/core/ui/action_group.dart';
 import 'package:aptechka/core/ui/app_alert.dart';
+import 'package:aptechka/core/ui/app_button.dart';
 import 'package:aptechka/core/ui/app_sheet.dart';
 import 'package:aptechka/core/ui/app_toast.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
@@ -43,7 +44,19 @@ class PhotoRemoved extends PhotoPick {
   const PhotoRemoved();
 }
 
-enum _Choice { camera, gallery, remove }
+class PhotoSkipped extends PhotoPick {
+  const PhotoSkipped();
+}
+
+enum _Choice { camera, gallery, remove, skip }
+
+/// A dismissed sheet returns to the completed form. Only an explicit skip
+/// commits without a picture.
+Future<PhotoPick?> finalPackagePhoto(
+  BuildContext context,
+  WidgetRef ref,
+  String name,
+) => pickPackagePhoto(context, ref, finalStepName: name);
 
 /// «Фото упаковки» (not drawn): «Сфотографировать», «Выбрать из галереи»
 /// and, with [canRemove], «Удалить фото». `null` — nothing chosen or the
@@ -52,10 +65,12 @@ Future<PhotoPick?> pickPackagePhoto(
   BuildContext context,
   WidgetRef ref, {
   bool canRemove = false,
+  String? finalStepName,
 }) async {
   final choice = await showAppSheet<_Choice>(
     context: context,
     title: 'Фото упаковки',
+    subtitle: finalStepName,
     builder: (sheetContext) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -71,6 +86,13 @@ Future<PhotoPick?> pickPackagePhoto(
             ),
           ],
         ),
+        if (finalStepName != null) ...[
+          const SizedBox(height: 12),
+          AppButton.secondary(
+            label: 'Пропустить',
+            onPressed: () => Navigator.pop(sheetContext, _Choice.skip),
+          ),
+        ],
         if (canRemove) ...[
           const SizedBox(height: 12),
           ActionGroup(
@@ -87,6 +109,7 @@ Future<PhotoPick?> pickPackagePhoto(
     ),
   );
   if (choice == null || !context.mounted) return null;
+  if (choice == _Choice.skip) return const PhotoSkipped();
   if (choice == _Choice.remove) return const PhotoRemoved();
   final camera = choice == _Choice.camera;
   try {

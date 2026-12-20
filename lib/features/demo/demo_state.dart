@@ -7,6 +7,17 @@ import 'package:aptechka/features/medicines/domain/stock_level.dart';
 import 'package:aptechka/features/reminders/domain/medication_reminder.dart';
 import 'package:aptechka/features/reminders/domain/treatment_course.dart';
 
+/// Asset names indexed by package ID. Each package can replace its own photo.
+const demoPhotos = {
+  'ibu': 'ibu',
+  'ibu-old': 'ibu',
+  'trip-ibu': 'ibu',
+  'allergy': 'allergy',
+  'mom-allergy': 'allergy',
+  'fever': 'fever',
+  'vitamin': 'vitamin',
+};
+
 /// Synthetic examples. Calendar offsets keep the same scenarios across DST.
 AppState demoState(DateTime now) {
   DateTime day(int offset, [int hour = 0]) =>
@@ -30,6 +41,8 @@ AppState demoState(DateTime now) {
   }) => Medicine(
     id: id,
     pharmacyId: kit,
+    photoId: demoPhotos.containsKey(id) ? id : null,
+    photoAt: demoPhotos.containsKey(id) ? day(-4) : null,
     name: name,
     form: form,
     dosage: dosage,
@@ -159,6 +172,24 @@ AppState demoState(DateTime now) {
         purpose: MedicinePurpose.wounds,
         place: 'Нижний ящик',
       ),
+      pack(
+        'smecta',
+        'Смекта',
+        2,
+        125,
+        form: 'Порошок',
+        unit: 'пакетиков',
+        place: 'Нижний ящик',
+        purpose: MedicinePurpose.stomach,
+      ),
+      pack(
+        'trip-carbon',
+        'Активированный уголь',
+        10,
+        195,
+        kit: 'travel',
+        purpose: MedicinePurpose.stomach,
+      ),
       pack('vitamin', 'Витамин C', 18, 290, purpose: MedicinePurpose.vitamins),
       pack(
         'syrup',
@@ -275,6 +306,14 @@ AppState demoState(DateTime now) {
         notifications: false,
       ),
       TreatmentCourse(
+        id: 'daily',
+        name: 'Утренний курс',
+        person: 'Я',
+        startsAt: day(-4),
+        durationDays: 10,
+        notifications: false,
+      ),
+      TreatmentCourse(
         id: 'winter',
         name: 'Витамины',
         person: 'Я',
@@ -296,6 +335,16 @@ AppState demoState(DateTime now) {
         enabled: true,
       ),
       MedicationReminder(
+        id: 'breakfast',
+        medicineId: 'vitamin',
+        courseId: 'daily',
+        hour: 9,
+        minute: 0,
+        dose: '1 таблетка',
+        unit: 'таблеток',
+        enabled: true,
+      ),
+      MedicationReminder(
         id: 'morning',
         medicineId: 'vitamin',
         courseId: 'winter',
@@ -307,6 +356,13 @@ AppState demoState(DateTime now) {
       ),
     ],
     intakeRecords: [
+      for (var i = -4; i < 0; i++)
+        IntakeRecord(
+          reminderId: 'breakfast',
+          occurredAt: day(i, 9),
+          scheduledDate: day(i),
+          status: IntakeStatus.taken,
+        ),
       for (var i = -14; i <= -8; i++)
         IntakeRecord(
           reminderId: 'morning',

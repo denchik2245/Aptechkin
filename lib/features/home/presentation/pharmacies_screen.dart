@@ -8,6 +8,7 @@ import 'package:aptechka/features/home/presentation/kit_sheets.dart';
 import 'package:aptechka/features/home/presentation/widgets/kit_card.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
 import 'package:aptechka/features/inventory/domain/app_state.dart';
+import 'package:aptechka/features/demo/demo_mode.dart';
 import 'package:aptechka/features/inventory/domain/kit_operations.dart';
 import 'package:aptechka/features/inventory/domain/pharmacy.dart';
 import 'package:flutter/material.dart';
@@ -115,7 +116,18 @@ class _PharmaciesScreenState extends ConsumerState<PharmaciesScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 36),
+            if (DemoMode.current != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4, bottom: 16),
+                child: Text(
+                  'Тестовый профиль · Изменения видны только вам',
+                  style: AppTypography.caption.copyWith(
+                    color: palette.textSecondary,
+                  ),
+                ),
+              )
+            else
+              const SizedBox(height: 36),
             // «Изменить порядок» (1407:22261): long-press lifts a card
             // («shadow / lifted»), drag puts it in a new place.
             ReorderableListView(

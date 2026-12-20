@@ -82,3 +82,30 @@ String readableManufacturer(String value) {
         '${match.group(1)}${match.group(2)}${match.group(3)!.toUpperCase()}',
   );
 }
+
+/// Display only. A bare percentage may also be volume/volume.
+String dosageDisplay(String raw) {
+  final dose = raw.trim();
+  final match = RegExp(
+    r'^(\d+(?:[.,]\d+)?)\s*(?:мг\s*/\s*(мл|г)|%\s*\(?(w/v|w/w|м/об|м/м)\)?)$',
+    caseSensitive: false,
+  ).firstMatch(dose);
+  if (match == null) return dose;
+  final parts = match[1]!.split(RegExp('[.,]'));
+  final percent = match[3]?.toLowerCase();
+  final byVolume = percent == null
+      ? match[2]!.toLowerCase() == 'мл'
+      : percent == 'w/v' || percent == 'м/об';
+  // Shift the decimal separator exactly, including for very small doses.
+  final digits = '0${parts.join()}0';
+  final split = parts.first.length + (percent == null ? 0 : 2);
+  final whole = digits
+      .substring(0, split)
+      .replaceFirst(RegExp(r'^0+(?=\d)'), '');
+  final fraction = digits.substring(split).replaceFirst(RegExp(r'0+$'), '');
+  final value = fraction.isEmpty ? whole : '$whole,$fraction';
+  final unit = percent == null
+      ? (byVolume ? '% м/об' : '% м/м')
+      : (byVolume ? ' мг/мл' : ' мг/г');
+  return '$dose ($value$unit)';
+}

@@ -24,7 +24,7 @@ const drugFormOptions = <DrugFormOption>[
   DrugFormOption('Сироп, суспензия, раствор', 'Сироп', 'флакон', 'form/drops'),
   DrugFormOption('Мазь, крем, гель', 'Мазь', 'тюбик', 'form/cream'),
   DrugFormOption('Спрей', 'Спрей', 'флакон', 'form/spray'),
-  DrugFormOption('Порошок, пакетики', 'Порошок', 'пакетиков', 'form/powder'),
+  DrugFormOption('Порошок, пакетики', 'Порошок', 'банка', 'form/powder'),
   DrugFormOption('Свечи', 'Свечи', 'свечей', 'form/pills'),
   DrugFormOption('Ампулы, шприцы', 'Ампулы', 'ампул', 'form/syringe'),
   DrugFormOption('Пластырь, бинт', 'Пластырь', 'шт.', 'form/bandage'),
@@ -67,6 +67,22 @@ const _levelStems = [
   ..._creamStems,
 ];
 
+/// Powder in jars or sachets. Injectable preparations remain in their own units.
+bool isPowder(String form) {
+  final text = form.toLowerCase();
+  return _has(text, ['порош', 'гранул']) &&
+      !_has(text, [
+        'инъек',
+        'инфуз',
+        'внутривен',
+        'внутримыш',
+        'ампул',
+        'шприц',
+        'капсул',
+        'таблет',
+      ]);
+}
+
 /// Counting mode by the description of «stock control»: pieces for tablets,
 /// capsules, suppositories, ampoules, sachets and plasters; a level for
 /// drops, syrups, solutions, sprays and creams; none for devices.
@@ -74,6 +90,7 @@ StockMode stockModeFor(String form, {String unit = ''}) {
   final text = form.toLowerCase();
   final lowerUnit = unit.toLowerCase();
   if (_has(text, _deviceStems)) return StockMode.off;
+  if (isPowder(form) && lowerUnit == 'банка') return StockMode.level;
   if (_has(text, _pieceStems)) return StockMode.count;
   // «Порошок для приготовления раствора» counted in sachets or pieces is
   // not a liquid: «раствор» below would make it a bottle.
@@ -111,11 +128,11 @@ String openedSwitchLabel(String form) => switch (stockModeFor(form)) {
 };
 
 /// Choices of «Срок после вскрытия», in days.
-const afterOpeningOptions = <int>[7, 14, 28, 30, 60, 90, 180];
+const afterOpeningOptions = <int>[7, 14, 28, 30, 60, 90, 180, 365];
 
-/// «28 дней», «6 месяцев», «1 год».
+/// «28 дней», «6 месяцев», «12 месяцев».
 String afterOpeningLabel(int days) {
-  if (days == 365) return '1 год';
+  if (days == 365) return '12 месяцев';
   if (days >= 60 && days % 30 == 0) {
     final months = days ~/ 30;
     return russianCount(months, 'месяц', 'месяца', 'месяцев');

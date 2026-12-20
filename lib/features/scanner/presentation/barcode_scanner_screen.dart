@@ -1,6 +1,11 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:aptechka/features/inventory/presentation/package_photo_picker.dart';
+
+import 'scanner_camera_stub.dart'
+    if (dart.library.js_interop) 'scanner_camera_web.dart';
+
 import 'package:aptechka/app/routes.dart';
 import 'package:aptechka/core/design/design.dart';
 import 'package:aptechka/core/platform/app_settings.dart';
@@ -39,7 +44,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 /// camera; after «Добавить» the camera goes on, the title says «Добавлено N»
 /// and «Готово» opens the package (one) or the summary (several). A known
 /// package of the kit first asks «… уже есть». With [pickOnly] the screen
-/// just returns the GTIN to the caller (form and catalog scan buttons).
+/// returns just the GTIN for catalog lookup or search.
 class BarcodeScannerScreen extends ConsumerStatefulWidget {
   const BarcodeScannerScreen({
     this.pickOnly = false,
@@ -64,13 +69,90 @@ class BarcodeScannerScreen extends ConsumerStatefulWidget {
 
 enum _Stage { intro, camera }
 
-class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
+class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen>
+    with WidgetsBindingObserver {
+  // The route stays mounted behind the form and the quick card. Only an
+  // explicit return to scanning may restart the camera after a detection.
+  bool _reading = true;
+  bool _current = false;
+  bool _foreground =
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
+  bool get _needsCamera =>
+      _current && _foreground && _reading && _stage == _Stage.camera;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final current = ModalRoute.isCurrentOf(context) ?? true;
+    if (_current == current) return;
+    _current = current;
+    // The preview attaches its controller during the first build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_syncCamera());
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    unawaited(_syncCamera());
+  }
+
+  Future<void> _syncCamera() async {
+    final controller = _controller;
+    if (controller == null) return;
+    if (!_needsCamera) {
+      _slowTimer?.cancel();
+      if (_torch) setState(() => _torch = false);
+      await controller.stop();
+      return;
+    }
+    if (controller.value.isRunning || controller.value.isStarting) return;
+    await controller.start();
+    if (!mounted) return;
+    // Permission may arrive after the tab or scanner was hidden.
+    if (!_needsCamera) {
+      await controller.stop();
+    } else if (controller.value.isRunning) {
+      _armSlowHint();
+    }
+  }
+
   MobileScannerController? _controller;
   late _Stage _stage = OnboardingStore.shouldExplainCamera
       ? _Stage.intro
       : _Stage.camera;
   bool _busy = false;
   bool _torch = false;
+  bool _switchingTorch = false;
+  Future<void> _toggleTorch(MobileScannerController controller) async {
+    if (_switchingTorch) return;
+    _switchingTorch = true;
+    try {
+      if (kIsWeb) {
+        await setWebTorch(!_torch);
+      } else {
+        if (controller.value.torchState == TorchState.unavailable) {
+          throw UnsupportedError('Torch unavailable');
+        }
+        await controller.toggleTorch();
+      }
+      if (mounted && controller.value.isRunning) {
+        setState(() => _torch = !_torch);
+      }
+    } catch (_) {
+      if (mounted) {
+        showAppToast(
+          context,
+          'Фонарик недоступен для этой камеры',
+          bottomOffset: 24,
+        );
+      }
+    } finally {
+      _switchingTorch = false;
+    }
+  }
 
   /// The package on the quick card.
   (ScannedCode, DrugCatalogEntry)? _pending;
@@ -90,6 +172,7 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (!widget.keepBatch && !widget.pickOnly) {
       // After the first frame: providers can't change during build.
       Future.microtask(() => ref.read(addBatchProvider.notifier).clear());
@@ -98,8 +181,10 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
   }
 
   void _startCamera() {
-    _controller ??= MobileScannerController(formats: _formats);
-    _armSlowHint();
+    _controller ??= MobileScannerController(
+      formats: _formats,
+      autoStart: false,
+    );
   }
 
   void _armSlowHint() {
@@ -112,6 +197,7 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _slowTimer?.cancel();
     _controller?.dispose();
     super.dispose();
@@ -124,6 +210,9 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
       _stage = _Stage.camera;
       _startCamera();
     });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_syncCamera());
+    });
   }
 
   /// [code] — a scanned code the catalog does not know: the drug found by
@@ -135,7 +224,7 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
   );
 
   Future<void> _onDetect(BarcodeCapture capture) async {
-    if (_busy) return;
+    if (!_needsCamera || _busy || _pending != null) return;
     for (final barcode in capture.barcodes) {
       final raw = barcode.rawValue;
       final code = raw == null ? null : ScannedCode.parse(raw);
@@ -180,9 +269,12 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
 
   /// Resolves a scanned code and continues the add flow.
   Future<void> _handle(ScannedCode code) async {
+    if (!_needsCamera || _busy || _pending != null) return;
+    _reading = false;
     if (widget.pickOnly) {
       _busy = true;
-      context.pop(code.gtin);
+      await _syncCamera();
+      if (mounted) context.pop(code.gtin);
       return;
     }
     _slowTimer?.cancel();
@@ -190,8 +282,9 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
       _busy = true;
       _slow = false;
     });
-    await _controller?.stop();
     try {
+      await _syncCamera();
+      if (!mounted) return;
       final catalogEntry = await ref
           .read(drugCatalogServiceProvider)
           .findByGtin(code.gtin);
@@ -266,9 +359,20 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
     String? value(String text) => text.trim().isEmpty ? null : text.trim();
     setState(() => _adding = true);
     try {
+      final pickPhoto = await finalPackagePhoto(
+        context,
+        ref,
+        entry.displayName,
+      );
+      if (!mounted || pickPhoto == null) return;
+      final photoId = pickPhoto is PhotoTaken
+          ? await storePackagePhoto(ref, pickPhoto.bytes)
+          : null;
+      if (!mounted) return;
       final id = await ref
           .read(appControllerProvider.notifier)
           .addMedicine(
+            photoId: photoId,
             name: entry.name,
             activeIngredient: value(entry.activeIngredient),
             form: entry.form,
@@ -325,9 +429,12 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
   }
 
   Future<void> _resume() async {
-    if (mounted) setState(() => _busy = false);
-    await _controller?.start();
-    _armSlowHint();
+    if (!mounted) return;
+    setState(() {
+      _reading = true;
+      _busy = false;
+    });
+    await _syncCamera();
   }
 
   /// «Сканирование / Код не распознан» (713:2275).
@@ -512,11 +619,11 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
                           text:
                               'Прочитаем штрихкод или квадратный код на '
                               'упаковке и найдём препарат в справочнике. '
-                              'Снимки никуда не отправляем',
+                              'Перед сохранением можно добавить фото упаковки',
                           primaryLabel: 'Включить камеру',
                           onPrimary: _allowCamera,
                           secondaryLabel: 'Найти по названию',
-          onSecondary: _searchByName,
+                          onSecondary: _searchByName,
                         )
                       : _camera(context),
                 ),
@@ -595,7 +702,7 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
           primaryLabel: denied && !safari
               ? 'Открыть настройки'
               : 'Попробовать ещё раз',
-          onPrimary: denied && !safari ? openCameraSettings : controller.start,
+          onPrimary: denied && !safari ? openCameraSettings : _syncCamera,
           secondaryLabel: 'Найти по названию',
           onSecondary: _searchByName,
         );
@@ -636,6 +743,7 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
                             ColoredBox(color: palette.buttonSecondary),
                             MobileScanner(
                               controller: controller,
+                              useAppLifecycleState: false,
                               onDetect: _onDetect,
                               errorBuilder: (context, error) =>
                                   const SizedBox.shrink(),
@@ -651,14 +759,19 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
                                     : 'Включить фонарик',
                                 excludeSemantics: true,
                                 child: GestureDetector(
-                                  onTap: () async {
-                                    await controller.toggleTorch();
-                                    setState(() => _torch = !_torch);
-                                  },
-                                  child: const DesignIcon(
-                                    'scan/torch',
-                                    size: 40,
-                                  ),
+                                  onTap: () => _toggleTorch(controller),
+                                  child: _torch
+                                      ? CircleAvatar(
+                                          backgroundColor: palette.brandPrimary,
+                                          child: Icon(
+                                            Icons.flash_on,
+                                            color: palette.textOnAccent,
+                                          ),
+                                        )
+                                      : const DesignIcon(
+                                          'scan/torch',
+                                          size: 40,
+                                        ),
                                 ),
                               ),
                             ),
@@ -681,7 +794,8 @@ class _BarcodeScannerScreenState extends ConsumerState<BarcodeScannerScreen> {
                                   ),
                                 ),
                               ),
-                            if (_busy) const Center(child: _Recognising()),
+                            if (_busy && _current)
+                              const Center(child: _Recognising()),
                           ],
                         ),
                       ),
@@ -834,10 +948,12 @@ class _RecognisingState extends State<_Recognising>
             child: const DesignIcon('scan/spinner', size: 18),
           ),
           const SizedBox(width: 8),
-          Text(
-            'Распознаём код…',
-            style: AppTypography.bodySmall.copyWith(
-              color: context.palette.textOnAccent,
+          Flexible(
+            child: Text(
+              'Распознаём код…',
+              style: AppTypography.bodySmall.copyWith(
+                color: context.palette.textOnAccent,
+              ),
             ),
           ),
         ],

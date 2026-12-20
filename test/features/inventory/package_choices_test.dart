@@ -75,7 +75,7 @@ void main() {
     await form.tap(find.byKey(const ValueKey('package-expiry-input')));
     expect(
       inSheet('Напечатан на упаковке: «Годен до» или «Срок годности»'),
-      findsOneWidget,
+      findsNothing,
     );
     expect(find.byTooltip('Закрыть'), findsOneWidget); // only the form's ×
     // A tap on a row of the flat wheel selects it.
@@ -86,14 +86,16 @@ void main() {
       find.text(monthYearLabel(DateTime(now.year + 2, now.month))),
     );
 
+    await form.enter('drug-name-input', 'Гилан');
     await form.tap(find.text('Для чего'));
-    expect(
-      inSheet(
-        'Можно выбрать несколько — по ним удобно искать, когда что-то болит',
-      ),
-      findsOneWidget,
-    );
-    for (final label in ['Боль в горле', 'Давление', 'Витамины']) {
+    expect(inSheet('Гилан'), findsOneWidget);
+    for (final label in [
+      'Боль в горле',
+      'Давление',
+      'Витамины',
+      'Простуда',
+      'Мышцы и суставы',
+    ]) {
       expect(inSheet(label), findsOneWidget);
     }
     // No «Другое»: an own mark goes to «Свой вариант».
@@ -125,6 +127,7 @@ void main() {
     await tester.tapAt(const Offset(195, 40)); // close over the scrim
     await tester.pumpAndSettle();
 
+    await form.tap(find.text('Показывать заметку'));
     await form.tap(find.text('Заметка'));
     expect(inSheet('Будет видна в карточке упаковки'), findsOneWidget);
     expect(inSheet('Сохранить'), findsOneWidget);

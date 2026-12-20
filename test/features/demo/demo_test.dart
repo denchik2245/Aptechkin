@@ -5,6 +5,7 @@ import 'package:aptechka/features/accounts/application/cloud_account_controller.
 import 'package:aptechka/features/demo/demo_mode.dart';
 import 'package:aptechka/features/demo/demo_state.dart';
 import 'package:aptechka/features/inventory/data/medicine_repository.dart';
+import 'package:aptechka/features/inventory/domain/kit_search.dart';
 import 'package:aptechka/features/medicines/domain/medicine.dart';
 import 'package:aptechka/features/reminders/domain/medication_reminder.dart';
 import 'package:flutter/material.dart';
@@ -13,6 +14,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  test('demo suggests medicine names only for unmatched text', () {
+    final now = DateTime(2026, 12, 17);
+    final state = demoState(now);
+    KitSearchResult search(String text) => searchKits(state, text, now);
+    final result = search('Парацитамол') as KitSearchByName;
+    expect(result.similar, isTrue);
+    expect(result.groups.single.hits.single.package.name, 'Парацетамол');
+    expect((search('Ибупрофен') as KitSearchByName).similar, isFalse);
+    expect(search('Живот'), isA<KitSearchBySymptom>());
+    expect(search('Парацетамол 999'), isA<KitSearchNothing>());
+  });
+
   test(
     'a fresh demo has relative dates, linked history and no cloud kits',
     () async {
@@ -25,7 +38,18 @@ void main() {
         final app = await store.load();
         expect(app.pharmacies, hasLength(3));
         expect(app.pharmacies.any((kit) => kit.inSharedCloud), isFalse);
-        expect(app.medicines.map((m) => m.id).toSet(), hasLength(20));
+        expect(app.medicines.map((m) => m.id).toSet(), hasLength(22));
+        final photos = app.medicines.map((m) => m.photoId).whereType<String>();
+        expect(photos, unorderedEquals(demoPhotos.keys));
+        expect(app.medicines.any((m) => m.photoId == null), isTrue);
+        expect(app.courses, hasLength(3));
+        expect(
+          app.reminders.where((r) {
+            final course = app.courses.singleWhere((c) => c.id == r.courseId);
+            return course.includes(now) && r.occursOn(now, course.startsAt);
+          }),
+          hasLength(2),
+        );
         expect(
           app.medicines.map((m) => m.statusAt(now)).toSet(),
           MedicineStatus.values.toSet(),
@@ -81,8 +105,11 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Деморежим'), findsOneWidget);
+    expect(find.text('Начать заново'), findsNothing);
+    expect(find.textContaining('Тестовый профиль'), findsOneWidget);
     expect(find.text('Мои аптечки'), findsOneWidget);
+    appRouter.go(AppRoutes.settings);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Начать заново'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Отмена'));
@@ -93,8 +120,6 @@ void main() {
     await tester.tap(find.text('Сбросить'));
     await tester.pumpAndSettle();
     expect(resets, 1);
-    appRouter.go(AppRoutes.settings);
-    await tester.pumpAndSettle();
     expect(find.text('Начать пользоваться'), findsOneWidget);
     expect(find.text('Резервная копия'), findsNothing);
     expect(find.text('Войти в аккаунт'), findsNothing);

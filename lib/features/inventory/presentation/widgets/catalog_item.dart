@@ -1,4 +1,7 @@
+import 'dart:typed_data';
+
 import 'package:aptechka/core/design/design.dart';
+import 'package:aptechka/core/utils/drug_text.dart';
 import 'package:aptechka/core/ui/chevron_arrow.dart';
 import 'package:aptechka/features/inventory/data/drug_catalog_service.dart';
 import 'package:aptechka/features/inventory/domain/drug_catalog_variant.dart';
@@ -17,6 +20,7 @@ class CatalogItemCard extends StatelessWidget {
     required this.entry,
     required this.onChange,
     this.showPhoto = true,
+    this.photo,
     this.actionLabel = 'Изменить',
     this.actionSemantics = 'Изменить препарат',
     this.source,
@@ -37,10 +41,11 @@ class CatalogItemCard extends StatelessWidget {
   /// `false` when the entry stands for several packages and the photo of
   /// one of them could mislead.
   final bool showPhoto;
+  final Uint8List? photo;
 
   static String titleOf(DrugCatalogEntry entry) => entry.dosage.trim().isEmpty
       ? entry.displayName
-      : '${entry.displayName}, ${entry.dosage.trim()}';
+      : '${entry.displayName}, ${dosageDisplay(entry.dosage)}';
 
   /// «Таблетки · 20 шт. в упаковке», «Суспензия · флакон 100 мл».
   static String detailsOf(DrugCatalogEntry entry) {
@@ -68,6 +73,7 @@ class CatalogItemCard extends StatelessWidget {
     title: titleOf(entry),
     details: detailsOf(entry),
     gtin: showPhoto ? entry.gtin : null,
+    photo: photo,
     photoName: entry.name,
     formIcon: domain.formIcon(entry.form, unit: entry.unit),
     semantics: actionSemantics,
@@ -145,6 +151,7 @@ class _CatalogRow extends StatelessWidget {
     required this.onTap,
     this.note,
     this.semantics,
+    this.photo,
     this.package,
   });
 
@@ -155,6 +162,7 @@ class _CatalogRow extends StatelessWidget {
   final String photoName;
   final String formIcon;
   final String? semantics;
+  final Uint8List? photo;
   final Medicine? package;
   final VoidCallback? onTap;
 
@@ -174,7 +182,18 @@ class _CatalogRow extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(4, 4, 16, 4),
             child: Row(
               children: [
-                if (package case final package?)
+                if (photo case final bytes?)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
+                    child: Image.memory(
+                      bytes,
+                      width: 56,
+                      height: 72,
+                      fit: BoxFit.cover,
+                      semanticLabel: 'Ваше фото упаковки',
+                    ),
+                  )
+                else if (package case final package?)
                   PackagePhoto(
                     package: package,
                     width: 56,

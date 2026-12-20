@@ -1,5 +1,6 @@
 import 'package:aptechka/app/routes.dart';
 import 'package:aptechka/core/design/design.dart';
+import 'package:aptechka/core/utils/drug_text.dart';
 import 'package:aptechka/core/ui/app_button.dart';
 import 'package:aptechka/core/ui/app_chip.dart';
 import 'package:aptechka/core/ui/nav_bars.dart';
@@ -286,7 +287,7 @@ class _DrugCatalogVariantsScreenState
                 step('Дозировка', [
                   for (final dose in steps.doses)
                     AppChip(
-                      label: dose,
+                      label: dosageDisplay(dose),
                       selected: _dose == dose,
                       onTap: () => setState(() {
                         _dose = dose;
@@ -345,7 +346,7 @@ class _DrugCatalogVariantsScreenState
     if (group == null) return 'Варианты';
     final steps = _steps;
     return !steps.showDose && steps.chosenDose != null
-        ? '${group.name}, ${steps.chosenDose}'
+        ? '${group.name}, ${dosageDisplay(steps.chosenDose!)}'
         : group.name;
   }
 

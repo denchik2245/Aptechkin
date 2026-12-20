@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:aptechka/core/utils/russian_count.dart';
 import 'package:aptechka/features/inventory/domain/drug_catalog_entry.dart';
+import 'package:aptechka/features/inventory/domain/package_form.dart';
 
 /// A display group, not a replacement for the original catalog records.
 class DrugCatalogVariant {
@@ -134,12 +135,16 @@ DrugPackageLabel describeDrugPackage(DrugCatalogEntry entry) {
   );
 }
 
-/// Unit to count a catalog package in: «пакетиков» for sachets the
-/// catalog lists in «шт.», otherwise the catalog unit.
+/// The same powder may be listed in «шт.» for both jars and sachets.
 String catalogCountUnit(DrugCatalogEntry entry) {
   final unit = entry.unit.trim();
-  final package = describeDrugPackage(entry);
-  return unit.toLowerCase() == 'шт.' && package.quantityUnit == 'пакетиков'
-      ? 'пакетиков'
-      : unit;
+  if (isPowder(entry.form)) {
+    final description = _textKey(entry.packageDescription);
+    if (RegExp(r'(?:^|[\sхx×])банк[аиу]').hasMatch(description)) return 'банка';
+    if (RegExp('пакет|саше|стик').hasMatch(description)) return 'пакетиков';
+    if (['г', 'гр', 'г.', 'банка', 'банок'].contains(_textKey(unit))) {
+      return 'банка';
+    }
+  }
+  return unit;
 }

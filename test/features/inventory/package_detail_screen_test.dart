@@ -1,4 +1,8 @@
 import 'package:aptechka/app/app.dart';
+import 'package:aptechka/features/accounts/application/cloud_account_controller.dart';
+import 'package:aptechka/features/accounts/data/account_api.dart';
+import 'package:aptechka/features/accounts/domain/cloud_account.dart';
+import 'package:aptechka/features/inventory/presentation/widgets/package_hero.dart';
 import 'package:aptechka/app/router.dart';
 import 'package:aptechka/app/routes.dart';
 import 'package:aptechka/core/ui/app_toast.dart';
@@ -17,6 +21,27 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/demo_state.dart';
+
+class _Pilot extends AccountController {
+  @override
+  Future<AccountState> build() async => const AccountState(
+    account: CloudAccount(id: 'pilot', name: 'Test', leafletSearch: true),
+  );
+}
+
+class _Instructions extends Fake implements AccountApi {
+  int calls = 0;
+  @override
+  Future<Map<String, Object?>> leaflet(Map<String, Object?> product) async {
+    calls++;
+    return {
+      'source': 'https://grls.minzdrav.gov.ru/example.pdf',
+      'kind': 'pdf',
+      'description': 'Короткое описание',
+      'steps': ['Первый пункт'],
+    };
+  }
+}
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues(demoPreferences()));
@@ -108,6 +133,8 @@ void main() {
   Future<ProviderContainer> pumpCard(
     WidgetTester tester,
     String id, {
+    _Instructions? pilot,
+    bool enableNote = false,
     Size size = const Size(390, 844),
     double textScale = 1,
   }) async {
@@ -118,6 +145,10 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final container = ProviderContainer(
       overrides: [
+        if (pilot != null) ...[
+          accountProvider.overrideWith(_Pilot.new),
+          accountApiProvider.overrideWithValue(pilot),
+        ],
         // A bundled picture stands in for the catalog photo of «pills».
         drugPhotoProvider.overrideWith(
           (ref, gtin) async => gtin == '04600000009999'
@@ -146,6 +177,7 @@ void main() {
               ])
                 Medicine.fromJson({
                   ...item.toJson(),
+                  if (enableNote) 'showNote': true,
                   'pharmacyId': state.selectedPharmacyId,
                 }),
             ],
@@ -269,16 +301,75 @@ void main() {
     expect(find.text('Амброксол, 30 мг'), findsOneWidget);
   });
 
-  testWidgets('no instruction: «Добавить заметку» saves a note', (
+  testWidgets('Description is private and moves to the photo after a tap', (
     tester,
   ) async {
-    final container = await pumpCard(tester, 'syrup');
+    final api = _Instructions();
+    final container = await pumpCard(tester, 'pills', pilot: api);
+    expect(api.calls, 0);
+    final button = find.text('Получить краткую инструкцию');
+    await tester.scrollUntilVisible(
+      button,
+      160,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(api.calls, 1);
+    expect(find.text('Источник · инструкция ГРЛС'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byType(PackageHero),
+      -160,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(PackageHero),
+        matching: find.text('Короткое описание'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      container
+          .read(appControllerProvider)
+          .requireValue
+          .medicines
+          .firstWhere((m) => m.id == 'pills')
+          .description,
+      isNull,
+    );
+  });
+
+  test('Hidden notes survive saving and can be restored', () {
+    final hidden = Medicine.fromJson(
+      thermometer.copyWith(showNote: false).toJson(),
+    );
+    expect(hidden.noteVisible, isFalse);
+    expect(hidden.copyWith(showNote: true).notes, thermometer.notes);
+    expect(thermometer.noteVisible, isTrue);
+    expect(syrup.noteVisible, isFalse);
+  });
+
+  testWidgets('An empty note is hidden by default', (tester) async {
+    await pumpCard(tester, 'syrup');
     await tester.scrollUntilVisible(
       find.text('Характеристики'),
       150,
       scrollable: find.byType(Scrollable).last,
     );
-    expect(find.text('Инструкции нет в справочнике'), findsOneWidget);
+    expect(find.text('Добавить заметку'), findsNothing);
+    expect(find.text('Заметка'), findsNothing);
+  });
+
+  testWidgets('An enabled note can be filled from the card', (tester) async {
+    final container = await pumpCard(tester, 'syrup', enableNote: true);
+    await tester.scrollUntilVisible(
+      find.text('Характеристики'),
+      150,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.text('Заметка'), findsOneWidget);
     await tester.drag(find.byType(Scrollable).last, const Offset(0, -300));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Добавить заметку'));

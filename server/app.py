@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from server import webpush
+from server import leaflets, webpush
 from server.auth import ApiError, AuthService, Config
 from server.push import PushService
 
@@ -199,6 +199,17 @@ def handler_for(service: AuthService, port: int, extra_origins=(), *, secure_coo
                 body = json.loads(self.rfile.read(length))
                 if not isinstance(body, dict):
                     raise ApiError(400, 'invalid_json')
+                if path == '/api/account/leaflet':
+                    token = self._token()
+                    with lock:
+                        service.require_csrf(token, self.headers.get('X-CSRF-Token', ''))
+                        account = service.leaflet_account(token)
+                    # Do not block sign-in, sync or other users during external I/O.
+                    result = leaflets.summary(account, body)
+                    with lock:
+                        service.leaflet_account(token)
+                    self._response(200, result)
+                    return
                 with lock:
                     self._post(path, body, origin)
             except ApiError as error:

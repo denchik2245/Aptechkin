@@ -9,6 +9,7 @@ import 'package:aptechka/core/ui/stock_control.dart';
 import 'package:aptechka/core/ui/swipe_reveal.dart';
 import 'package:aptechka/core/utils/drug_text.dart';
 import 'package:aptechka/core/widgets/async_value_view.dart';
+import 'package:aptechka/features/accounts/application/cloud_account_controller.dart';
 import 'package:aptechka/features/accounts/application/shared_kits_controller.dart';
 import 'package:aptechka/features/accounts/domain/shared_kit_labels.dart';
 import 'package:aptechka/features/inventory/application/medicine_controller.dart';
@@ -21,6 +22,7 @@ import 'package:aptechka/features/inventory/presentation/add_medicine_screen.dar
 import 'package:aptechka/features/inventory/presentation/add_medicine_sheets.dart';
 import 'package:aptechka/features/inventory/presentation/package_action_sheets.dart';
 import 'package:aptechka/features/inventory/presentation/inventory_sheets.dart';
+import 'package:aptechka/features/inventory/presentation/widgets/leaflet_card.dart';
 import 'package:aptechka/features/inventory/presentation/widgets/package_hero.dart';
 import 'package:aptechka/features/medicines/domain/medicine.dart';
 import 'package:aptechka/features/medicines/domain/medicine_purpose.dart';
@@ -108,6 +110,7 @@ class _PackageDetailScreenState extends ConsumerState<PackageDetailScreen> {
   Future<void> _choosePurpose(Medicine package) async {
     final pick = await showPurposeSheet(
       context,
+      medicineName: readableDrugName(package.name),
       purposes: package.purposes,
       custom: package.customPurpose ?? '',
     );
@@ -173,7 +176,7 @@ class _PackageDetailScreenState extends ConsumerState<PackageDetailScreen> {
 
   Future<void> _addNote(Medicine package) async {
     final note = await showNoteSheet(context, current: package.notes ?? '');
-    if (note == null || note.trim().isEmpty) return;
+    if (note == null) return;
     await _run(
       () => _controller.setNotes(package.id, note),
       'Не удалось сохранить заметку. Повторите попытку.',
@@ -339,6 +342,21 @@ class _PackageDetailScreenState extends ConsumerState<PackageDetailScreen> {
         'последнее изменение — ${changeAuthor(change, shared.accountId)}, '
             '${changeTime(change.at, now)}',
     ].join(' · ');
+    final account = ref.watch(accountProvider).asData?.value.account;
+    final leafletApi = account?.leafletSearch == true
+        ? ref.watch(accountApiProvider)
+        : null;
+    final leafletKey = (
+      package.gtin,
+      package.registrationId,
+      package.name,
+      package.form,
+      package.dosage,
+    );
+    final cache = leafletApi == null
+        ? null
+        : ref.watch(privateLeafletsProvider);
+    final result = cache?[leafletKey];
     final usage = package.usage?.trim();
     final note = package.notes?.trim();
     const gap = SizedBox(height: 16);
@@ -398,6 +416,8 @@ class _PackageDetailScreenState extends ConsumerState<PackageDetailScreen> {
               gap,
             ],
             PackageHero(
+              leafletDescription: result?.description,
+              fromLeaflet: result?.fromLeaflet ?? false,
               package: package,
               expiry: packageExpiry(
                 package,
@@ -529,6 +549,21 @@ class _PackageDetailScreenState extends ConsumerState<PackageDetailScreen> {
                 ),
               ],
             ],
+            if (leafletApi != null) ...[
+              gap,
+              LeafletCard(
+                key: ValueKey((account!.id, package.id, leafletKey)),
+                initial: result,
+                onResult: (value) {
+                  if (mounted &&
+                      identical(cache, ref.read(privateLeafletsProvider))) {
+                    setState(() => cache![leafletKey] = value);
+                  }
+                },
+                api: leafletApi,
+                medicine: package,
+              ),
+            ],
             if (usage != null && usage.isNotEmpty) ...[
               gap,
               InfoCard(
@@ -536,23 +571,24 @@ class _PackageDetailScreenState extends ConsumerState<PackageDetailScreen> {
                 text: usage,
                 caption: 'Перед применением прочитайте инструкцию',
               ),
-            ] else if (note == null || note.isEmpty) ...[
-              gap,
-              // 879:14912. «Сфотографировать вкладыш» needs a photo picker
-              // the app does not have yet, so only the note is offered.
-              InfoCard(
-                title: 'Инструкции нет в справочнике',
-                text: 'Добавьте заметку — например, как принимать.',
-                linkLabel: canEdit ? 'Добавить заметку' : null,
-                onLink: canEdit ? () => _addNote(package) : null,
-              ),
             ],
-            if (note != null && note.isNotEmpty) ...[
+            if (package.noteVisible &&
+                (canEdit || (note != null && note.isNotEmpty))) ...[
               gap,
               InfoCard(
                 title: 'Заметка',
-                text: note,
-                caption: 'Заметка видна только участникам этой аптечки',
+                text: note == null || note.isEmpty
+                    ? 'Можно записать назначение врача или напоминание.'
+                    : note,
+                caption: state.kitById(package.pharmacyId)?.isShared == true
+                    ? 'Заметка видна участникам этой аптечки'
+                    : null,
+                linkLabel: !canEdit
+                    ? null
+                    : note == null || note.isEmpty
+                    ? 'Добавить заметку'
+                    : 'Изменить заметку',
+                onLink: canEdit ? () => _addNote(package) : null,
               ),
             ],
             if (specs.isNotEmpty) ...[

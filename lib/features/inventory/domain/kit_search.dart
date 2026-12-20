@@ -14,6 +14,8 @@ const searchSymptoms = <(MedicinePurpose, String)>[
   (MedicinePurpose.cough, 'Кашель'),
   (MedicinePurpose.throat, 'Горло'),
   (MedicinePurpose.stomach, 'Живот'),
+  (MedicinePurpose.cold, 'Простуда'),
+  (MedicinePurpose.musclesAndJoints, 'Мышцы и суставы'),
 ];
 
 /// Lower case, «ё» as «е», single spaces.

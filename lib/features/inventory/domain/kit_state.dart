@@ -14,6 +14,12 @@ enum KitCategory {
     MedicinePurpose.fever,
     MedicinePurpose.headache,
   ], 'Нет лекарств от температуры и боли'),
+  cold('Простуда', 'purpose/runny_nose', [
+    MedicinePurpose.cold,
+  ], 'Нет лекарств от простуды'),
+  musclesAndJoints('Мышцы и суставы', 'purpose/wounds', [
+    MedicinePurpose.musclesAndJoints,
+  ], 'Нет средств для мышц и суставов'),
   ear('Боль в ухе', 'purpose/ear', [
     MedicinePurpose.ear,
   ], 'Нет лекарств от боли в ухе'),

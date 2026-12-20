@@ -32,7 +32,7 @@ class QuickStock {
 
 QuickStock quickStockFor(DrugCatalogEntry entry) {
   final form = entry.form;
-  final catalogUnit = entry.unit.trim();
+  final catalogUnit = catalogCountUnit(entry);
   final mode = stockModeFor(form, unit: catalogUnit);
   final lower = catalogUnit.toLowerCase();
   final countable =
@@ -49,7 +49,7 @@ QuickStock quickStockFor(DrugCatalogEntry entry) {
   return switch (mode) {
     StockMode.level => QuickStock(
       quantity: 1,
-      unit: containerFor(form),
+      unit: catalogUnit == 'банка' ? 'банка' : containerFor(form),
       tracksStock: true,
       stockLevel: StockLevel.full,
     ),
@@ -60,7 +60,7 @@ QuickStock quickStockFor(DrugCatalogEntry entry) {
     ),
     StockMode.count => QuickStock(
       quantity: size ?? 1,
-      unit: countable ? catalogCountUnit(entry) : countUnitFor(form),
+      unit: countable ? catalogUnit : countUnitFor(form),
       tracksStock: true,
     ),
   };

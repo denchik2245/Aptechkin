@@ -110,7 +110,9 @@ PackageAlert? packageAlert(
       PackageAlertTone.fail,
       'Срок после вскрытия истёк',
       // When it was opened and how long it keeps is in «После вскрытия».
-      'Открытым ${containerFor(package.form)}ом больше не пользуйтесь',
+      package.unit == 'банка'
+          ? 'Открытой банкой больше не пользуйтесь'
+          : 'Открытым ${containerFor(package.form)}ом больше не пользуйтесь',
       PackageAlertAction.remove,
     );
   }
@@ -162,7 +164,9 @@ PackageAlert? packageAlert(
         days <= 0
             ? 'Срок после вскрытия истекает сегодня'
             : 'После вскрытия осталось ${_days(days)}',
-        'Открытый флакон хранится меньше, чем указано на упаковке',
+        package.unit == 'банка'
+            ? 'После вскрытия срок хранения сократился'
+            : 'Открытый флакон хранится меньше, чем указано на упаковке',
       );
     }
     return PackageAlert(
@@ -185,7 +189,9 @@ PackageAlert? packageAlert(
     return PackageAlert(
       PackageAlertTone.warning,
       'Почти закончилось',
-      'Пора купить новый ${containerFor(package.form)}',
+      package.unit == 'банка'
+          ? 'Пора купить новую банку'
+          : 'Пора купить новый ${containerFor(package.form)}',
     );
   }
   if (needsFridge(package)) {
@@ -347,9 +353,9 @@ OpenedSummary? openedSummary(
   final openedAt = package.openedAt;
   if (openedAt == null) return null;
   final opened = compactDate(openedAt);
-  final total = package.afterOpeningDays;
+  final term = package.afterOpeningDays;
   final end = package.afterOpeningExpiry;
-  if (total == null || end == null) {
+  if (term == null || end == null) {
     return OpenedSummary(
       openedAt: opened,
       term: 'Не указан',
@@ -357,11 +363,17 @@ OpenedSummary? openedSummary(
     );
   }
   final today = DateTime(now.year, now.month, now.day);
-  final left = end.difference(today).inDays;
+  int daysUntilEnd(DateTime from) => DateTime.utc(
+    end.year,
+    end.month,
+    end.day,
+  ).difference(DateTime.utc(from.year, from.month, from.day)).inDays;
+  final total = daysUntilEnd(openedAt);
+  final left = daysUntilEnd(today);
   if (left < 0) {
     return OpenedSummary(
       openedAt: opened,
-      term: afterOpeningLabel(total),
+      term: afterOpeningLabel(term),
       tone: OpenedTone.fail,
       progress: 1,
       text: 'Срок после вскрытия истёк ${timeAgo(end, today).toLowerCase()}',
@@ -371,7 +383,7 @@ OpenedSummary? openedSummary(
   final ofDays = total % 10 == 1 && total % 100 != 11 ? 'дня' : 'дней';
   return OpenedSummary(
     openedAt: opened,
-    term: afterOpeningLabel(total),
+    term: afterOpeningLabel(term),
     tone: left <= warningDays ? OpenedTone.warning : OpenedTone.ok,
     progress: total == 0 ? 1 : used / total,
     text: left == 0
@@ -606,7 +618,7 @@ String? packagesTotal(Medicine package, List<Medicine> others) {
 /// «Ибупрофен, 200 мг».
 String packageTitle(Medicine package) {
   final name = readableDrugName(package.name);
-  final dose = package.dosage.trim();
+  final dose = dosageDisplay(package.dosage);
   return dose.isEmpty ? name : '$name, $dose';
 }
 
@@ -645,7 +657,7 @@ List<(String, String)> packageSpecs(Medicine package) {
   String? clean(String? value) =>
       value == null || value.trim().isEmpty ? null : value.trim();
   final form = clean(package.form);
-  final dose = clean(package.dosage);
+  final dose = clean(dosageDisplay(package.dosage));
   final ingredient = clean(package.activeIngredient);
   final contents = clean(package.packageDescription);
   final storage = clean(package.storage);

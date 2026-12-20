@@ -186,7 +186,7 @@ class _DrugCatalogScreenState extends ConsumerState<DrugCatalogScreen> {
     final saved = await context.push<bool>(
       Uri(
         path: AppRoutes.medicineNew,
-        queryParameters: {'catalog': gtin},
+        queryParameters: {'catalog': gtin, 'source': 'barcode'},
       ).toString(),
       extra: entry,
     );

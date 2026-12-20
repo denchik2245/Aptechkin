@@ -54,7 +54,6 @@ Future<DateTime?> showExpirySheet(BuildContext context, {DateTime? current}) {
   return showAppSheet<DateTime>(
     context: context,
     title: 'Срок годности',
-    subtitle: 'Напечатан на упаковке: «Годен до» или «Срок годности»',
     builder: (_) =>
         _MonthYearPicker(initial: initial, firstYear: firstYear, years: 21),
   );
@@ -121,7 +120,6 @@ Future<AfterOpeningPick?> showAfterOpeningSheet(
 }) => showAppSheet<AfterOpeningPick>(
   context: context,
   title: 'Срок после вскрытия',
-  subtitle: 'Срок указан в инструкции, в разделе «Условия хранения»',
   builder: (sheetContext) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
@@ -190,13 +188,13 @@ typedef PurposePick = ({List<MedicinePurpose> purposes, String custom});
 /// «Выбор / Для чего» (894:17683): several chips and «Свой вариант».
 Future<PurposePick?> showPurposeSheet(
   BuildContext context, {
+  String medicineName = '',
   List<MedicinePurpose> purposes = const [],
   String custom = '',
 }) => showAppSheet<PurposePick>(
   context: context,
   title: 'Для чего это лекарство',
-  subtitle:
-      'Можно выбрать несколько — по ним удобно искать, когда что-то болит',
+  subtitle: medicineName.trim().isEmpty ? null : medicineName.trim(),
   builder: (_) => _PurposePicker(purposes: purposes, custom: custom),
 );
 
@@ -306,4 +304,65 @@ class _NoteEditorState extends State<_NoteEditor> {
       ),
     ],
   );
+}
+
+Future<int?> showQuantitySheet(
+  BuildContext context, {
+  required int? current,
+  required bool allowZero,
+}) => showAppSheet<int>(
+  context: context,
+  title: 'Количество',
+  builder: (_) => _QuantityEditor(current: current, allowZero: allowZero),
+);
+
+class _QuantityEditor extends StatefulWidget {
+  const _QuantityEditor({required this.current, required this.allowZero});
+  final int? current;
+  final bool allowZero;
+
+  @override
+  State<_QuantityEditor> createState() => _QuantityEditorState();
+}
+
+class _QuantityEditorState extends State<_QuantityEditor> {
+  late final _text =
+      TextEditingController(text: widget.current?.toString() ?? '')
+        ..selection = TextSelection(
+          baseOffset: 0,
+          extentOffset: widget.current?.toString().length ?? 0,
+        );
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final count = int.tryParse(_text.text, radix: 10);
+    final valid = count != null && count >= (widget.allowZero ? 0 : 1);
+    void submit() => Navigator.pop(context, count);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppField(
+          fieldKey: const ValueKey('piece-count'),
+          label: 'Количество',
+          keyboardType: TextInputType.number,
+          controller: _text,
+          autofocus: true,
+          maxLength: 6,
+          error: _text.text.isNotEmpty && !valid,
+          onChanged: (_) => setState(() {}),
+          onSubmitted: (_) {
+            if (valid) submit();
+          },
+        ),
+        const SizedBox(height: 16),
+        AppButton(label: 'Готово', onPressed: valid ? submit : null),
+      ],
+    );
+  }
 }

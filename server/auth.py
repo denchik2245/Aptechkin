@@ -9,6 +9,7 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import re
 import secrets
 import sqlite3
@@ -401,7 +402,18 @@ class AuthService:
             account = self._identity('yandex', subject, session)
             return {'accountId': account, 'linked': True} if session else self._issue(account, 'Yandex browser login')
 
+    def leaflet_enabled(self, account_id):
+        return bool(account_id and account_id == os.getenv('APP_LEAFLET_ACCOUNT_ID')
+                    and os.getenv('GIGACHAT_AUTH_KEY'))
+
+    def leaflet_account(self, token):
+        account = self._session(token)['account_id']
+        if not self.leaflet_enabled(account):
+            raise ApiError(403, 'leaflet_disabled')
+        return account
+
     def me(self, token):
+        from server.leaflets import GTINS
         session = self._session(token)
         self.db.execute('UPDATE sessions SET last_seen_at=? WHERE id=?', (self.now(), session['id']))
         account = self.db.execute('SELECT * FROM accounts WHERE id=?', (session['account_id'],)).fetchone()
@@ -411,6 +423,8 @@ class AuthService:
         return {'id': account['id'], 'name': account['name'], 'createdAt': account['created_at'],
                 'identities': [dict(item) for item in identities],
                 'cloudEnabled': self._cloud_allowed(account_id),
+                'leafletSearch': self.leaflet_enabled(account_id),
+                'leafletGtins': list(GTINS) if self.leaflet_enabled(account_id) else [],
                 # The server offers the cloud: the client shows the consent
                 # to sign (edition [healthConsentVersion]).
                 'cloudOffered': self._is_admin(account_id) or (self.config.cloud_for_all and current is not None),

@@ -61,6 +61,7 @@ class AppController extends AsyncNotifier<AppState> {
     bool tracksStock = true,
     bool noExpiry = false,
     String? notes,
+    bool? showNote,
     List<MedicinePurpose> purposes = const [],
     String? customPurpose,
     String? photoId,
@@ -81,6 +82,7 @@ class AppController extends AsyncNotifier<AppState> {
       stockLevel: stockLevel,
       tracksStock: tracksStock,
       noExpiry: noExpiry,
+      showNote: showNote,
       notes: notes?.trim().isEmpty == true ? null : notes?.trim(),
       purposes: purposes,
       customPurpose: customPurpose?.trim().isEmpty == true

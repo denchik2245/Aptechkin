@@ -106,7 +106,7 @@ class PackageCard extends StatelessWidget {
                                         maxWidth: 96,
                                       ),
                                       child: Text(
-                                        package.dosage.trim(),
+                                        dosageDisplay(package.dosage),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: AppTypography.labelMedium

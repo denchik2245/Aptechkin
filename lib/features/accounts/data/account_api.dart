@@ -270,6 +270,9 @@ class AccountApi {
     );
   }
 
+  Future<Map<String, Object?>> leaflet(Map<String, Object?> product) =>
+      _post('account/leaflet', product);
+
   Future<Map<String, Object?>> _post(
     String path,
     Map<String, Object?> body, {
@@ -319,6 +322,9 @@ class AccountApi {
         },
         body: jsonEncode(body),
       ),
+      requestTimeout: path == 'account/leaflet'
+          ? const Duration(seconds: 55)
+          : null,
     );
   }
 
@@ -328,11 +334,12 @@ class AccountApi {
   };
 
   Future<Map<String, Object?>> _send(
-    Future<http.Response> Function() request,
-  ) async {
+    Future<http.Response> Function() request, {
+    Duration? requestTimeout,
+  }) async {
     final http.Response response;
     try {
-      response = await request().timeout(timeout);
+      response = await request().timeout(requestTimeout ?? timeout);
     } on AccountApiException {
       rethrow;
     } catch (_) {
